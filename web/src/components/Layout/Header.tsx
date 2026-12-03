@@ -27,7 +27,9 @@ export const Header = ({ onMenuClick, sidebarCollapsed, onSidebarToggle }: Heade
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   const breadcrumb = useMemo(() => {
-    const parts = location.pathname.split('/').filter(Boolean).filter((part) => !/^[a-f0-9-]{20,}$/i.test(part));
+    // UUIDs and Prisma CUIDs are implementation details, not useful
+    // breadcrumbs. Keep readable slugs while suppressing long opaque IDs.
+    const parts = location.pathname.split('/').filter(Boolean).filter((part) => !/^[a-z0-9-]{20,}$/i.test(part));
     return parts.length ? parts.slice(-2).map(routeLabel).join(' / ') : 'Dashboard';
   }, [location.pathname]);
 
@@ -87,7 +89,7 @@ export const Header = ({ onMenuClick, sidebarCollapsed, onSidebarToggle }: Heade
         </div>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-          <div className="hidden lg:block">
+          <div className="hidden md:block">
             <RoleContextSwitcher />
           </div>
           <div className="hidden sm:block"><LanguageSwitcher /></div>

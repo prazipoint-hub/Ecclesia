@@ -45,7 +45,10 @@ export const FinanceNav = () => (
 );
 
 export const usePermissions = () => {
-  const permissions = useAuthStore((state) => state.user?.permissions);
+  const permissions = useAuthStore((state) => {
+    const context = state.user?.organizationContexts.find((item) => item.roleId === state.currentContextId);
+    return context?.permissions ?? state.user?.permissions;
+  });
   return (permission: string) => can(permissions, permission);
 };
 

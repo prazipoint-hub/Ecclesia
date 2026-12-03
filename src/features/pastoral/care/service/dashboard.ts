@@ -5,6 +5,7 @@ import { audit, memberInChurch, require } from './common';
 import { redact } from './counseling';
 import { NotFoundError } from '@/types/errors';
 import { allowedAt } from '@/features/access/service/scope';
+import { prisma } from '@/database';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -27,12 +28,14 @@ export class PastoralDashboardService {
       repository.latestAssessmentsFlagged(user.churchId, 10),
     ]);
     const count = (rows: Array<{ _count: { _all: number } }>) => rows.reduce((sum, r) => sum + r._count._all, 0);
+    const visitedIds = visited.map((row) => row.memberId);
+    const unvisited = await prisma.member.findMany({ where: { churchId: user.churchId, membershipStatus: 'ACTIVE', archivedAt: null, id: { notIn: visitedIds } }, select: { id: true, firstName: true, lastName: true, membershipNumber: true, phone: true, section: { select: { name: true } } }, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }], take: 200 });
     return {
       openCases: { total: count(byPriority), byPriority: Object.fromEntries(byPriority.map((r) => [r.priority, r._count._all])) },
       priorityCases: urgent,
       followUps: { overdue, dueThisWeek: upcoming },
       visitsLast30Days: visits30,
-      unvisitedMembers: { thresholdDays: UNVISITED_AFTER_DAYS, count: Math.max(activeMembers - visited.length, 0), activeMembers },
+      unvisitedMembers: { thresholdDays: UNVISITED_AFTER_DAYS, count: Math.max(activeMembers - visited.length, 0), activeMembers, members: unvisited },
       prayerRequests: Object.fromEntries(prayer.map((r) => [r.status, r._count._all])),
       flaggedAssessments: flagged,
     };

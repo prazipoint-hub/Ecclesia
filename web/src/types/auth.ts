@@ -23,7 +23,7 @@ export interface UserSbuMembership {
   dashboardAccess: boolean;
 }
 
-export type OrganizationLevel = 'CONFERENCE' | 'DISTRICT' | 'CIRCUIT' | 'SECTION';
+export type OrganizationLevel = 'CONFERENCE' | 'DISTRICT' | 'CIRCUIT' | 'SECTION' | 'CHURCH' | 'ORGANIZATION' | 'COMMITTEE';
 
 export interface UserOrganizationContext {
   roleId: string;
@@ -31,6 +31,7 @@ export interface UserOrganizationContext {
   organizationId: string;
   organizationName: string;
   organizationLevel: OrganizationLevel;
+  permissions?: string[];
 }
 
 export interface User {

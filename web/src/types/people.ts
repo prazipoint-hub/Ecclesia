@@ -56,6 +56,12 @@ export interface MemberDetail {
   archivedAt?: string | null;
   isDependent: boolean;
   church?: { name: string } | null;
+  section?: { id: string; name: string } | null;
+  family?: { id: string; name: string } | null;
+  parentMember?: { id: string; firstName: string; lastName: string; phone: string | null } | null;
+  childMembers?: Array<{ id: string; firstName: string; lastName: string; membershipNumber: string }>;
+  nextOfKin?: { name: string; relationship: string; phone: string; altPhone?: string | null; address?: string | null } | null;
+  organizationMemberships?: Array<{ id: string; status: string; joinedAt: string; leftAt?: string | null; organization: { id: string; name: string; shortName: string } }>;
 }
 
 export interface ImportRowError { row: number; message: string }

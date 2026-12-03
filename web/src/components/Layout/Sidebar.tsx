@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { LucideIcon } from 'lucide-react';
-import { BarChart3, Boxes, Church, HelpCircle, Coins, FileCheck2, BookOpen, Building2, CalendarDays, ChevronRight, FileText, Heart, HeartHandshake, Home, Landmark, Layers3, Mail, Megaphone, Code2, Database, PanelLeftClose, ScrollText, Search, Settings, Shield, SlidersHorizontal, UserCog, Upload, UserCircle, UserPlus, Users, UsersRound, X} from 'lucide-react';
+import { BarChart3, Boxes, Church, HelpCircle, Coins, FileCheck2, BookOpen, Building2, CalendarDays, CheckCircle2, ChevronRight, FileText, Heart, HeartHandshake, Home, Landmark, Layers3, Mail, Megaphone, Code2, Database, PanelLeftClose, ScrollText, Search, Settings, Shield, SlidersHorizontal, UserCog, Upload, UserCircle, UserPlus, Users, UsersRound, X} from 'lucide-react';
 import { useAuthStore } from '@stores/authStore';
 import { useOrganizationStore } from '@stores/organizationStore';
 import { readPreview } from '@/utils/preview';
@@ -13,18 +13,26 @@ export const Sidebar = ({ isOpen, onClose, collapsed = false, onCollapse = () =>
   const location = useLocation();
   const { t } = useTranslation();
   const { scope, selectedUnitId, getSbusForScope } = useOrganizationStore();
-  const permissions = useAuthStore((state) => state.user?.permissions) ?? [];
+  const activeContext = useAuthStore((state) => state.user?.organizationContexts.find((context) => context.roleId === state.currentContextId));
+  const permissions = useAuthStore((state) => state.user?.organizationContexts.find((context) => context.roleId === state.currentContextId)?.permissions ?? state.user?.permissions) ?? [];
   const user = useAuthStore((state) => state.user);
   const isPreview = Boolean(readPreview());
   const any = (...names: string[]) => names.some((name) => permissions.includes(name));
-  const scopePrefix = scope.toLowerCase();
+  const effectiveScope = activeContext && ['CONFERENCE', 'DISTRICT', 'CIRCUIT', 'SECTION'].includes(activeContext.organizationLevel)
+    ? activeContext.organizationLevel as typeof scope
+    : scope;
+  const scopePrefix = effectiveScope.toLowerCase();
+  const isOrganisationWorkspace = activeContext?.organizationLevel === 'ORGANIZATION';
+  const isSectionWorkspace = activeContext?.organizationLevel === 'SECTION';
+  const workspaceHome = isOrganisationWorkspace ? `/organizations/${activeContext.organizationId}` : `/${scopePrefix}`;
   const overview = [
-    item(t('nav.dashboard'), `/${scopePrefix}`, Home),
+    item(t('nav.dashboard'), workspaceHome, Home),
+    item('My Work', '/my-work', CheckCircle2),
     ...(!isPreview ? [item(t('nav.myAccount'), '/my-account', UserCircle), item('My appointments', '/my-account/contexts', UsersRound), item(t('nav.give'), '/give', Heart)] : []),
   ];
   const people = [
-    ...(scope === 'CONFERENCE' ? [item(t('nav.districts'), '/conference/districts', Building2)] : []),
-    ...(scope === 'DISTRICT' ? [item(t('nav.circuits'), '/district/circuits', Building2)] : []),
+    ...(effectiveScope === 'CONFERENCE' ? [item(t('nav.districts'), '/conference/districts', Building2)] : []),
+    ...(effectiveScope === 'DISTRICT' ? [item(t('nav.circuits'), '/district/circuits', Building2)] : []),
     ...(permissions.includes('member:view') ? [item(t('nav.members'), '/members', Users)] : []),
     ...(permissions.includes('member:view') ? [item(t('nav.directory'), '/members/search', Search)] : []),
     ...(permissions.includes('member:import') ? [item(t('nav.importMembers'), '/members/import', Upload)] : []),
@@ -53,7 +61,9 @@ export const Sidebar = ({ isOpen, onClose, collapsed = false, onCollapse = () =>
   ];
   const hasFinanceRead = permissions.includes('finance:view') || permissions.some((permission) => /^(organization|section)_finance:.*view/.test(permission));
   const finance = [
-    ...(hasFinanceRead ? [item(t('nav.finance'), '/finance', BarChart3)] : []),
+    ...(permissions.includes('finance:view') ? [item('Finance Operations', '/finance/operations', BarChart3), item(t('nav.finance'), '/finance', BarChart3)] : []),
+    ...(isOrganisationWorkspace && hasFinanceRead ? [item('Organisation finance', workspaceHome, BarChart3)] : []),
+    ...(isSectionWorkspace && hasFinanceRead ? [item('Section finance', `/sections/${activeContext.organizationId}/finance`, BarChart3)] : []),
     ...(permissions.includes('finance:view') ? [item(t('nav.accounts'), '/finance/accounts', BookOpen), item(t('nav.journals'), '/finance/journals', FileText), item(t('nav.budgets'), '/finance/budgets', BarChart3), item(t('nav.financeReports'), '/finance/reports', FileText)] : []),
   ];
   const hasReports = permissions.some((permission) => permission.startsWith('report:') || permission.startsWith('reports:'));
@@ -91,7 +101,7 @@ export const Sidebar = ({ isOpen, onClose, collapsed = false, onCollapse = () =>
     {isOpen && <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={onClose} />}
     <aside className={`fixed left-0 top-0 z-50 flex h-screen w-[252px] flex-col overflow-hidden bg-navy-900 text-white shadow-[8px_0_30px_rgba(5,20,38,0.08)] transition-[width,transform] duration-200 ease-product lg:translate-x-0 ${collapsed ? 'lg:w-[76px]' : 'lg:w-[252px]'} ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}>
       <div className={`flex h-[66px] shrink-0 items-center border-b border-white/[0.08] ${collapsed ? 'lg:justify-center lg:px-2' : 'justify-between px-4'}`}>
-        <Link to={`/${scopePrefix}`} className="flex min-w-0 items-center gap-2.5" onClick={onClose} title="Ecclesia">
+        <Link to={workspaceHome} className="flex min-w-0 items-center gap-2.5" onClick={onClose} title="Ecclesia">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-white/[0.1] text-white ring-1 ring-white/[0.12]"><Church className="h-[19px] w-[19px]" /></span>
           <span className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
             <span className="block text-[15px] font-semibold tracking-tight">Ecclesia</span>
@@ -118,7 +128,7 @@ export const Sidebar = ({ isOpen, onClose, collapsed = false, onCollapse = () =>
           </div>
           <div className={`min-w-0 flex-1 ${collapsed ? 'lg:hidden' : ''}`}>
             <p className="truncate text-[12px] font-semibold text-white">{user?.firstName ? `${user.firstName} ${user.lastName ?? ''}` : user?.email || 'User'}</p>
-            <p className="truncate text-[10px] text-blue-100/45">{scope.charAt(0) + scope.slice(1).toLowerCase()} workspace</p>
+            <p className="truncate text-[10px] text-blue-100/45">{activeContext ? `${activeContext.organizationName} workspace` : `${effectiveScope.charAt(0)}${effectiveScope.slice(1).toLowerCase()} workspace`}</p>
           </div>
         </div>
         <button type="button" onClick={onCollapse} className={`mt-2 hidden h-9 w-full items-center gap-2 rounded-[9px] px-2.5 text-xs text-blue-100/45 hover:bg-white/[0.06] hover:text-blue-100 lg:flex ${collapsed ? 'justify-center px-0' : ''}`} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} title={collapsed ? 'Expand navigation' : undefined}><PanelLeftClose className={`h-4 w-4 ${collapsed ? 'rotate-180' : ''}`} /><span className={collapsed ? 'hidden' : ''}>Collapse navigation</span></button>

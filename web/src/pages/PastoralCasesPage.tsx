@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, HeartHandshake, Plus, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { FormField } from '@/components/forms/FormField';
 import { FormSelect } from '@/components/forms/FormSelect';
@@ -95,6 +96,9 @@ export const PastoralCasesPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
   const [form, setForm] = useState({
     memberId: '',
     category: 'SPIRITUAL' as CaseCategory,
@@ -109,6 +113,7 @@ export const PastoralCasesPage = () => {
     () => cases.filter((pastoralCase) => pastoralCase.status !== 'CLOSED').length,
     [cases]
   );
+  const visibleCases = useMemo(() => cases.filter((item) => (!statusFilter || item.status === statusFilter) && (!priorityFilter || item.priority === priorityFilter) && (!search.trim() || `${item.memberName ?? ''} ${item.concern} ${item.category}`.toLowerCase().includes(search.trim().toLowerCase()))), [cases, priorityFilter, search, statusFilter]);
 
   const loadCases = useCallback(async () => {
     if (!hasViewPermission) return;
@@ -256,11 +261,12 @@ export const PastoralCasesPage = () => {
                   </p>
                 </div>
               </div>
+              <div className="grid gap-3 border-b border-gray-100 p-4 md:grid-cols-3"><FormField label="Search" placeholder="Member, concern or care area" value={search} onChange={(event) => setSearch(event.target.value)} /><FormSelect label="Status" placeholder="All statuses" value={statusFilter} options={['OPEN', 'IN_PROGRESS', 'WAITING_FOLLOW_UP', 'REFERRED', 'RESOLVED', 'CLOSED'].map((value) => ({ value, label: label(value) }))} onChange={(event) => setStatusFilter(event.target.value)} /><FormSelect label="Priority" placeholder="All priorities" value={priorityFilter} options={['LOW', 'NORMAL', 'HIGH', 'URGENT'].map((value) => ({ value, label: label(value) }))} onChange={(event) => setPriorityFilter(event.target.value)} /></div>
               {isLoading ? (
                 <div className="p-5">
                   <LoadingBlock label="Loading pastoral cases…" />
                 </div>
-              ) : cases.length === 0 ? (
+              ) : visibleCases.length === 0 ? (
                 <div className="p-5">
                   <EmptyBlock message="No pastoral cases have been opened for this church." />
                 </div>
@@ -277,12 +283,12 @@ export const PastoralCasesPage = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
-                      {cases.map((pastoralCase) => (
-                        <tr key={pastoralCase.id}>
+                      {visibleCases.map((pastoralCase) => (
+                        <tr key={pastoralCase.id} className="cursor-pointer hover:bg-primary-50/40">
                           <td className="px-5 py-4">
-                            <p className="font-medium text-gray-900">
+                            <Link to={`/pastoral/cases/${pastoralCase.id}`} className="font-medium text-primary-700 hover:underline">
                               {pastoralCase.memberName ?? 'Member record'}
-                            </p>
+                            </Link>
                             <p className="mt-1 max-w-sm truncate text-sm text-gray-500">
                               {pastoralCase.concern}
                             </p>

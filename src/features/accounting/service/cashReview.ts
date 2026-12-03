@@ -110,11 +110,13 @@ export class CashReviewService {
   async queue(user: AuthorizedUser) {
     require(user, 'finance:cash_session:review');
     const rows = await prisma.cashSession.findMany({ where: { churchId: user.churchId, status: 'SUBMITTED' }, orderBy: { submittedAt: 'asc' }, take: 100 });
+    const cashiers = (await prisma.member.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.handledBy))] } }, select: { id: true, firstName: true, lastName: true } })) ?? [];
+    const cashierNames = new Map(cashiers.map((member) => [member.id, `${member.firstName} ${member.lastName}`]));
     return rows.map((s) => {
       const snap = parse<Snapshot>(s.snapshotJson);
       const counts = parse<{ variances: Record<string, string> }>(s.countsJson);
       return {
-        id: s.id, cashier: s.handledBy, submittedAt: s.submittedAt, submissionNo: s.submissionNo, expected: snap?.expected ?? {}, receiptCount: snap?.receiptCount ?? 0,
+        id: s.id, cashier: s.handledBy, cashierName: cashierNames.get(s.handledBy) ?? 'Cashier', submittedAt: s.submittedAt, submissionNo: s.submissionNo, expected: snap?.expected ?? {}, receiptCount: snap?.receiptCount ?? 0,
         discrepancy: Object.values(counts?.variances ?? {}).some((v) => !D(v).isZero()),
         // The reviewer's own sessions are flagged so the UI can explain why approve is unavailable.
         ownSession: !!user.memberId && s.handledBy === user.memberId,
@@ -128,19 +130,22 @@ export class CashReviewService {
     if (!(user.permissions.includes('finance:cash_session:review') || (isOwner && user.permissions.includes('finance:cash_session:manage')))) {
       throw new ForbiddenError('Forbidden: finance:cash_session:review permission required');
     }
-    const [receipts, events] = await Promise.all([
+    const [receipts, events, cashier] = await Promise.all([
       prisma.receipt.findMany({ where: { cashSessionId: id }, orderBy: { recordedAt: 'asc' }, take: 500, select: { receiptNumber: true, amount: true, currency: true, paymentMethod: true, incomeType: true, status: true, recordedAt: true } }),
       prisma.cashSessionEvent.findMany({ where: { sessionId: id }, orderBy: { createdAt: 'asc' } }),
+      Promise.resolve(prisma.member.findUnique({ where: { id: session.handledBy }, select: { firstName: true, lastName: true } })),
     ]);
+    const actors = (await prisma.user.findMany({ where: { id: { in: [...new Set(events.map((event) => event.actorId))] } }, select: { id: true, email: true, member: { select: { firstName: true, lastName: true } } } })) ?? [];
+    const actorNames = new Map(actors.map((actor) => [actor.id, actor.member ? `${actor.member.firstName} ${actor.member.lastName}` : actor.email]));
     const live = await totals(prisma, session, parse<{ cashPaidOut: number }>(session.countsJson)?.cashPaidOut ?? 0);
     const submitted = parse<Snapshot>(session.snapshotJson);
     return {
-      id: session.id, status: session.status, cashier: session.handledBy, submissionNo: session.submissionNo, submittedAt: session.submittedAt, reviewedAt: session.reviewedAt, reviewNote: session.reviewNote,
+      id: session.id, status: session.status, cashier: session.handledBy, cashierName: cashier ? `${cashier.firstName} ${cashier.lastName}` : 'Cashier', submissionNo: session.submissionNo, submittedAt: session.submittedAt, reviewedAt: session.reviewedAt, reviewNote: session.reviewNote,
       submission: parse(session.countsJson), snapshot: submitted, live,
       // If receipts changed after submission this is true and approval will be refused.
       changedSinceSubmission: !!submitted && session.status === 'SUBMITTED' && JSON.stringify(submitted) !== JSON.stringify(live),
       receipts: receipts.map((r) => ({ ...r, amount: toNumber(r.amount) })),
-      history: events.map((e) => ({ action: e.action, at: e.createdAt, by: e.actorId, note: e.note, data: parse(e.data) })),
+      history: events.map((e) => ({ action: e.action, at: e.createdAt, by: e.actorId, actorName: actorNames.get(e.actorId) ?? 'Church officer', note: e.note, data: parse(e.data) })),
     };
   }
 

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { FormField } from '@/components/forms/FormField';
 import { FormTextarea } from '@/components/forms/FormTextarea';
+import { FormSelect } from '@/components/forms/FormSelect';
 import { EmptyBlock, ErrorBlock, LoadingBlock, card, primaryBtn, secondaryBtn } from '@/pages/account/shared';
 import { AdminHeader, NoAccess } from '@/pages/admin/adminShared';
 import { apiClient } from '@/utils/api';
@@ -26,19 +27,21 @@ export const DepositsPage = () => {
   const overview = useQuery({ queryKey: OVERVIEW, enabled: has('finance:view'), queryFn: async () => (await apiClient.get<TreasurerOverview>('/api/v2/accounting/treasurer/overview')).data });
   const list = useQuery({ queryKey: LIST, enabled: has('finance:view'), queryFn: async () => (await apiClient.get<{ deposits: Deposit[] }>('/api/v2/accounting/deposits')).data.deposits });
   const [form, setForm] = useState({ currency: 'USD', amount: '', depositDate: today(), bankReference: '', bankName: '', cashSessionId: '', notes: '' });
+  const [eligibleKey, setEligibleKey] = useState('');
   const refresh = () => { void queryClient.invalidateQueries({ queryKey: OVERVIEW }); void queryClient.invalidateQueries({ queryKey: LIST }); };
   const record = useMutation({
     mutationFn: () => apiClient.post('/api/v2/accounting/deposits', {
       currency: form.currency, amount: Number(form.amount), depositDate: form.depositDate, bankReference: form.bankReference,
       ...(form.bankName.trim() && { bankName: form.bankName.trim() }), ...(form.cashSessionId && { cashSessionId: form.cashSessionId }), ...(form.notes.trim() && { notes: form.notes.trim() }),
     }),
-    onSuccess: () => { setForm({ ...form, amount: '', bankReference: '', notes: '' }); refresh(); },
+    onSuccess: () => { setForm({ ...form, amount: '', bankReference: '', cashSessionId: '', notes: '' }); setEligibleKey(''); refresh(); },
   });
   const verify = useMutation({ mutationFn: (id: string) => apiClient.post(`/api/v2/accounting/deposits/${id}/verify`), onSuccess: refresh });
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const reject = useMutation({ mutationFn: (id: string) => apiClient.post(`/api/v2/accounting/deposits/${id}/reject`, { reason: reason.trim() }), onSuccess: () => { setRejecting(null); setReason(''); refresh(); } });
   const o = overview.data;
+  const eligible = (o?.sessionsOutstanding ?? []).flatMap((session) => Object.entries(session.outstanding).filter(([, amount]) => Number(amount) > 0).map(([currency, amount]) => ({ value: `${session.id}|${currency}|${amount}`, label: `Session ${session.submissionNo} · ${session.cashier} · ${toDateInput(session.sessionDate)} · ${currency} ${amount} · Reconciled`, sessionId: session.id, currency, amount })));
 
   return (
     <MainLayout>
@@ -59,7 +62,7 @@ export const DepositsPage = () => {
                   </div>
                   {o.sessionsOutstanding.length > 0 && (
                     <div><h3 className="mb-1 text-sm font-medium text-gray-700">Approved sessions with cash not yet deposited</h3>
-                      <ul className="space-y-1 text-sm text-gray-700">{o.sessionsOutstanding.map((s) => <li key={s.id}>{toDateInput(s.sessionDate)}: {Object.entries(s.outstanding).map(([c, v]) => `${c} ${v}`).join(', ')} <span className="text-xs text-gray-400">({s.id})</span></li>)}</ul></div>
+                      <ul className="space-y-1 text-sm text-gray-700">{o.sessionsOutstanding.map((s) => <li key={s.id}><span className="font-medium">Session {s.submissionNo}</span> · {s.cashier} · {toDateInput(s.sessionDate)} · {Object.entries(s.outstanding).map(([c, v]) => `${c} ${v}`).join(', ')} <span className="text-xs text-emerald-700">Reconciled</span></li>)}</ul></div>
                   )}
                   <div><h3 className="mb-1 text-sm font-medium text-gray-700">Fund balances</h3>
                     {o.funds.length ? <ul className="grid gap-1 text-sm text-gray-700 sm:grid-cols-2">{o.funds.map((f) => <li key={f.id}>{f.name}{f.isRestricted && ' (restricted)'}: <strong className="tabular-nums">{money(f.balance)}</strong></li>)}</ul> : <p className="text-sm text-gray-500">No funds yet.</p>}
@@ -79,7 +82,7 @@ export const DepositsPage = () => {
                   <FormField type="date" label="Deposit date" max={today()} value={form.depositDate} onChange={(e) => setForm({ ...form, depositDate: e.target.value })} />
                   <FormField label="Bank slip / reference" value={form.bankReference} onChange={(e) => setForm({ ...form, bankReference: e.target.value })} />
                   <FormField label="Bank (optional)" value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} />
-                  <FormField label="Cash session id (optional, links to an approved session)" value={form.cashSessionId} onChange={(e) => setForm({ ...form, cashSessionId: e.target.value.trim() })} />
+                  <FormSelect label="Eligible approved session" placeholder="Choose a session (optional)" value={eligibleKey} options={eligible} onChange={(e) => { setEligibleKey(e.target.value); const [cashSessionId, currency, amount] = e.target.value.split('|'); setForm({ ...form, cashSessionId: cashSessionId ?? '', currency: currency ?? form.currency, amount: amount ?? form.amount }); }} />
                 </div>
                 <FormTextarea label="Notes" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
                 <button type="button" className={`${primaryBtn} mt-3`} disabled={record.isPending || !form.amount || form.currency.length !== 3 || form.bankReference.trim().length < 3} onClick={() => record.mutate()}>{record.isPending ? 'Saving…' : 'Record deposit'}</button>

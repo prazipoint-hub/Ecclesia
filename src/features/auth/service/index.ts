@@ -59,7 +59,8 @@ export type AuthResponse = {
       role: string;
       organizationId: string;
       organizationName: string;
-      organizationLevel: 'CIRCUIT' | 'SECTION';
+      organizationLevel: 'CONFERENCE' | 'DISTRICT' | 'CIRCUIT' | 'SECTION' | 'CHURCH' | 'ORGANIZATION' | 'COMMITTEE';
+      permissions: string[];
     }>;
     defaultContextId?: string;
   };
@@ -77,14 +78,37 @@ export type AccessTokenClaims = {
   tokenId: string;
 };
 
-const clientUser = (user: AuthUser) => {
+const scopeNames = async (assignments: AuthUser['scopedRoles']): Promise<Map<string, string>> => {
+  const grouped = new Map<string, string[]>();
+  for (const assignment of assignments) grouped.set(assignment.scopeType, [...(grouped.get(assignment.scopeType) ?? []), assignment.scopeId]);
+  const names = new Map<string, string>();
+  // Unit-test Prisma doubles (and older compatible clients during a rolling
+  // deployment) may not return rows for these display-only lookups.  A
+  // missing label must never prevent authentication; the caller has a safe,
+  // human-readable workspace fallback below.
+  const add = (type: string, rows?: Array<{ id: string; name: string }>) => (rows ?? []).forEach((row) => names.set(`${type}:${row.id}`, row.name));
+  await Promise.all([
+    grouped.has('CONFERENCE') && Promise.resolve(prisma.conference.findMany({ where: { id: { in: grouped.get('CONFERENCE') } }, select: { id: true, name: true } })).then((rows) => add('CONFERENCE', rows)),
+    grouped.has('DISTRICT') && Promise.resolve(prisma.district.findMany({ where: { id: { in: grouped.get('DISTRICT') } }, select: { id: true, name: true } })).then((rows) => add('DISTRICT', rows)),
+    grouped.has('CIRCUIT') && Promise.resolve(prisma.circuit.findMany({ where: { id: { in: grouped.get('CIRCUIT') } }, select: { id: true, name: true } })).then((rows) => add('CIRCUIT', rows)),
+    grouped.has('CHURCH') && Promise.resolve(prisma.church.findMany({ where: { id: { in: grouped.get('CHURCH') } }, select: { id: true, name: true } })).then((rows) => add('CHURCH', rows)),
+    grouped.has('SECTION') && Promise.resolve(prisma.section.findMany({ where: { id: { in: grouped.get('SECTION') } }, select: { id: true, name: true } })).then((rows) => add('SECTION', rows)),
+    grouped.has('ORGANIZATION') && Promise.resolve(prisma.organization.findMany({ where: { id: { in: grouped.get('ORGANIZATION') } }, select: { id: true, name: true } })).then((rows) => add('ORGANIZATION', rows)),
+    grouped.has('COMMITTEE') && Promise.resolve(prisma.committee.findMany({ where: { id: { in: grouped.get('COMMITTEE') } }, select: { id: true, name: true } })).then((rows) => add('COMMITTEE', rows)),
+  ]);
+  return names;
+};
+
+const clientUser = async (user: AuthUser) => {
   const assignments = user.scopedRoles ?? [];
+  const names = await scopeNames(assignments);
   const contexts = assignments.map((assignment) => ({
     roleId: assignment.id,
     role: assignment.role.name,
     organizationId: assignment.scopeId,
-    organizationName: assignment.scopeType === 'SECTION' ? 'Section workspace' : 'Church workspace',
-    organizationLevel: assignment.scopeType === 'SECTION' ? ('SECTION' as const) : ('CIRCUIT' as const),
+    organizationName: names.get(`${assignment.scopeType}:${assignment.scopeId}`) ?? `${assignment.scopeType.charAt(0)}${assignment.scopeType.slice(1).toLowerCase()} workspace`,
+    organizationLevel: assignment.scopeType as AuthResponse['user']['organizationContexts'][number]['organizationLevel'],
+    permissions: assignment.role.permissions.map((entry) => entry.permission.name),
   }));
 
   return {
@@ -135,7 +159,7 @@ async function issueSession(user: AuthUser, context: SessionContext = {}): Promi
   if ((user.member as { archivedAt?: Date | null } | null)?.archivedAt) throw new AppError(403, 'This account has been deactivated', 'ACCOUNT_ARCHIVED');
   // An administrator can switch an account off; it keeps its history but cannot sign in or refresh.
   if (user.disabledAt) throw new AppError(403, 'This account has been switched off. Contact your church administrator.', 'ACCOUNT_DISABLED');
-  const userPayload = clientUser(user);
+  const userPayload = await clientUser(user);
   const tokenId = randomUUID();
   const refreshToken = randomUUID();
   const deviceId = await resolveDeviceId(user.id, context);

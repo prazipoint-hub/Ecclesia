@@ -30,9 +30,11 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   acceptSession: (data) => {
     localStorage.setItem('token', data.token);
     localStorage.setItem('refreshToken', data.refreshToken);
-    set({ user: data.user, token: data.token, refreshToken: data.refreshToken, isAuthenticated: true, requiresTwoFactor: false, currentContextId: data.user.defaultContextId });
-    if (data.user.defaultContextId) {
-      localStorage.setItem('currentContextId', data.user.defaultContextId);
+    const remembered = localStorage.getItem('currentContextId');
+    const contextId = data.user.organizationContexts.some((context) => context.roleId === remembered) ? remembered! : data.user.defaultContextId;
+    set({ user: data.user, token: data.token, refreshToken: data.refreshToken, isAuthenticated: true, requiresTwoFactor: false, currentContextId: contextId });
+    if (contextId) {
+      localStorage.setItem('currentContextId', contextId);
     }
   },
 
@@ -100,7 +102,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     set({ isLoading: true });
     try {
       const { data } = await apiClient.get('/api/v1/auth/me');
-      const contextId = localStorage.getItem('currentContextId') || data.defaultContextId;
+      const remembered = localStorage.getItem('currentContextId');
+      const contextId = data.organizationContexts.some((context: UserOrganizationContext) => context.roleId === remembered) ? remembered : data.defaultContextId;
       set({ user: data, isAuthenticated: true, currentContextId: contextId });
     } catch {
       try {
@@ -109,7 +112,8 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         localStorage.setItem('token', refreshed.token);
         localStorage.setItem('refreshToken', refreshed.refreshToken);
         const { data: user } = await apiClient.get('/api/v1/auth/me');
-        const contextId = localStorage.getItem('currentContextId') || user.defaultContextId;
+        const remembered = localStorage.getItem('currentContextId');
+        const contextId = user.organizationContexts.some((context: UserOrganizationContext) => context.roleId === remembered) ? remembered : user.defaultContextId;
         set({ user, token: refreshed.token, refreshToken: refreshed.refreshToken, isAuthenticated: true, currentContextId: contextId });
       } catch {
         localStorage.removeItem('token');

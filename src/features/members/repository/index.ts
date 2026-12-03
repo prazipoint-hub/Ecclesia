@@ -6,11 +6,19 @@ export class MemberRepository {
   /**
    * Find member by ID with authorization check
    */
-  async findById(id: string, user: AuthorizedUser): Promise<Member | null> {
+  async findById(id: string, user: AuthorizedUser): Promise<(Member & Record<string, unknown>) | null> {
     // Ensure user can view this member within their church scope
     const member = await prisma.member.findUnique({
       where: { id },
-      include: { church: true },
+      include: {
+        church: { select: { id: true, name: true } },
+        section: { select: { id: true, name: true } },
+        family: { select: { id: true, name: true } },
+        parentMember: { select: { id: true, firstName: true, lastName: true, phone: true } },
+        childMembers: { select: { id: true, firstName: true, lastName: true, membershipNumber: true } },
+        nextOfKin: true,
+        organizationMemberships: { include: { organization: { select: { id: true, name: true, shortName: true } } }, orderBy: { joinedAt: 'desc' } },
+      },
     });
 
     if (!member) return null;

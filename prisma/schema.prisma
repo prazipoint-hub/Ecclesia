@@ -1326,26 +1326,49 @@ model SectionTransaction {
 /// A retained, read-only-after-completion record for each required Section
 /// audit period. This extends the existing audit log rather than replacing it.
 model SectionAuditCycle {
-  id          String    @id @default(cuid())
-  sectionId   String
-  section     Section   @relation(fields: [sectionId], references: [id], onDelete: Cascade)
-  churchId    String
-  periodStart DateTime
-  periodEnd   DateTime
-  cycle       Int
-  status      String    @default("OPEN") // OPEN, COMPLETED, APPROVED
-  auditorId   String
-  reviewerId  String?
-  findings    String?   @db.Text
-  evidence    Json?
-  completedAt DateTime?
-  approvedAt  DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id            String                @id @default(cuid())
+  sectionId     String
+  section       Section               @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  churchId      String
+  periodStart   DateTime
+  periodEnd     DateTime
+  cycle         Int
+  status        String                @default("OPEN") // OPEN, COMPLETED, APPROVED
+  auditorId     String
+  reviewerId    String?
+  findings      String?               @db.Text
+  evidence      Json?
+  checklist     Json?
+  auditFindings SectionAuditFinding[]
+  completedAt   DateTime?
+  approvedAt    DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
 
   @@unique([sectionId, cycle, periodStart, periodEnd])
   @@index([sectionId, status])
   @@index([churchId, periodStart])
+}
+
+model SectionAuditFinding {
+  id                 String            @id @default(cuid())
+  auditId            String
+  audit              SectionAuditCycle @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  title              String
+  description        String            @db.Text
+  severity           String            @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  owner              String?
+  raisedAt           DateTime          @default(now())
+  dueDate            DateTime?
+  managementResponse String?           @db.Text
+  status             String            @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, ACCEPTED
+  remediationNotes   String?           @db.Text
+  completedAt        DateTime?
+  createdBy          String
+  updatedAt          DateTime          @updatedAt
+
+  @@index([auditId, status])
+  @@index([dueDate])
 }
 
 // ============================================================================

@@ -51,8 +51,10 @@ export const ApproveSectionExpenditureSchema = z.object({
   approved: z.boolean(),
   approverNotes: z.string().optional(),
 });
-export const StartSectionAuditSchema = z.object({ periodStart: z.coerce.date(), periodEnd: z.coerce.date(), evidence: z.array(z.string().min(1).max(500)).max(50).optional() }).strict();
+export const StartSectionAuditSchema = z.object({ periodStart: z.coerce.date(), periodEnd: z.coerce.date(), evidence: z.array(z.string().min(1).max(500)).max(50).optional(), checklist: z.array(z.object({ label: z.string().min(1).max(200), complete: z.boolean().default(false) })).max(30).optional() }).strict();
 export const CompleteSectionAuditSchema = z.object({ findings: z.string().max(10_000).optional(), evidence: z.array(z.string().min(1).max(500)).max(50).optional(), approve: z.boolean().default(false) }).strict();
+export const AuditFindingSchema = z.object({ title: z.string().trim().min(3).max(200), description: z.string().trim().min(5).max(10_000), severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('MEDIUM'), owner: z.string().trim().max(200).optional(), dueDate: z.coerce.date().optional() }).strict();
+export const UpdateAuditFindingSchema = z.object({ managementResponse: z.string().trim().max(10_000).optional(), status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'ACCEPTED']).optional(), remediationNotes: z.string().trim().max(10_000).optional(), owner: z.string().trim().max(200).optional(), dueDate: z.coerce.date().nullable().optional() }).strict();
 
 export const SectionFinanceAccountResponseSchema = z.object({
   id: z.string().min(1).max(64),

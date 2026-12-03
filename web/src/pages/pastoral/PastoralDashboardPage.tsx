@@ -5,14 +5,15 @@ import { apiClient } from '@/utils/api';
 import type { Dashboard } from '@/types/pastoral';
 import { P, Shell, Tag, label, memberName, usePermissions } from './pastoralShared';
 
-const Stat = ({ title, value, hint }: { title: string; value: number | string; hint?: string }) => (
-  <div className={`${card} relative overflow-hidden`}>
+const Stat = ({ title, value, hint, to }: { title: string; value: number | string; hint?: string; to?: string }) => {
+  const content = <>
     <span className="absolute inset-y-0 left-0 w-1 bg-primary-500" />
     <p className="text-sm font-medium text-gray-500">{title}</p>
     <p className="mt-2 font-display text-2xl font-medium text-gray-950">{value}</p>
     {hint && <p className="mt-2 text-xs leading-relaxed text-gray-500">{hint}</p>}
-  </div>
-);
+  </>;
+  return to ? <Link to={to} className={`${card} relative overflow-hidden transition hover:border-primary-300 hover:shadow-lift`}>{content}</Link> : <div className={`${card} relative overflow-hidden`}>{content}</div>;
+};
 
 export const PastoralDashboardPage = () => {
   const has = usePermissions();
@@ -28,9 +29,9 @@ export const PastoralDashboardPage = () => {
       {dashboard.isLoading ? <LoadingBlock /> : dashboard.error ? <ErrorBlock error={dashboard.error} onRetry={() => void dashboard.refetch()} /> : d && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat title="Open cases" value={d.openCases.total} hint={Object.entries(d.openCases.byPriority).map(([k, v]) => `${label(k)}: ${v}`).join(' · ')} />
-            <Stat title="Overdue follow-ups" value={d.followUps.overdue} />
-            <Stat title="Visits (30 days)" value={d.visitsLast30Days} />
+            <Stat title="Open cases" value={d.openCases.total} hint={Object.entries(d.openCases.byPriority).map(([k, v]) => `${label(k)}: ${v}`).join(' · ')} to="/pastoral?status=OPEN" />
+            <Stat title="Overdue follow-ups" value={d.followUps.overdue} to="/pastoral/followups?status=OVERDUE" />
+            <Stat title="Visits (30 days)" value={d.visitsLast30Days} to="/pastoral/visits" />
             <Stat title="Not visited" value={d.unvisitedMembers.count} hint={`of ${d.unvisitedMembers.activeMembers} active members, ${d.unvisitedMembers.thresholdDays}+ days`} />
           </div>
           <section className={card}>
@@ -47,6 +48,7 @@ export const PastoralDashboardPage = () => {
               </ul>
             )}
           </section>
+          <section className={card}><h2 className="mb-1 text-lg font-medium text-gray-950">Members not visited</h2><p className="mb-4 text-sm text-gray-500">Active members with no recorded visit in the last {d.unvisitedMembers.thresholdDays} days.</p>{!d.unvisitedMembers.members.length ? <EmptyBlock message="Every active member has a recent recorded visit." /> : <div className="grid gap-2 sm:grid-cols-2">{d.unvisitedMembers.members.map((member) => <Link key={member.id} to={`/pastoral/members/${member.id}`} className="rounded-xl border border-gray-200 p-3 hover:border-primary-300 hover:bg-primary-50/40"><p className="font-medium text-gray-900">{member.firstName} {member.lastName}</p><p className="text-xs text-gray-500">{member.membershipNumber}{member.section ? ` · ${member.section.name}` : ''}{member.phone ? ` · ${member.phone}` : ''}</p></Link>)}</div>}</section>
           <section className={card}>
             <h2 className="mb-1 text-lg font-medium text-gray-950">Follow-ups due this week</h2>
             <p className="mb-4 text-sm text-gray-500">Planned care touchpoints for the next seven days.</p>

@@ -23,6 +23,7 @@ import { DepositsPage } from '@/pages/finance/DepositsPage';
 import { FinanceReportsPage } from '@/pages/finance/ReportsPage';
 import { ScopedFinancePage } from '@/pages/finance/ScopedFinancePage';
 import { SectionAuditsPage } from '@/pages/finance/SectionAuditsPage';
+import { FinanceOperationsPage } from '@/pages/finance/FinanceOperationsPage';
 import { ReceiptDetailPage } from '@/pages/finance/ReceiptDetailPage';
 import { MiniConferencePage } from '@/pages/hierarchy/MiniConferencePage';
 import { OrganizationFinanceHubPage } from '@/pages/organizations/OrganizationFinanceHubPage';
@@ -45,6 +46,7 @@ import { FollowUpsPage } from '@/pages/pastoral/FollowUpsPage';
 import { AssessmentsPage } from '@/pages/pastoral/AssessmentsPage';
 import { SacramentsPage } from '@/pages/pastoral/SacramentsPage';
 import { MemberCareProfilePage } from '@/pages/pastoral/MemberCareProfilePage';
+import { PastoralCaseDetailPage } from '@/pages/pastoral/PastoralCaseDetailPage';
 import { PastoralCasesPage } from '@/pages/PastoralCasesPage';
 import { UpcomingEventsPage } from '@/pages/events/UpcomingEventsPage';
 import { MyBadgePage } from '@/pages/events/MyBadgePage';
@@ -103,14 +105,14 @@ import { ContextsPage } from '@/pages/account/ContextsPage';
 import { MemberImportJobsPage } from '@/pages/members/MemberImportJobsPage';
 import { LeadershipRegisterPage } from '@/pages/leadership/LeadershipRegisterPage';
 import { LeadershipPage } from '@/pages/leadership/LeadershipPage';
+import { MyWorkPage } from '@/pages/MyWorkPage';
 import { useAuthStore } from '@/stores/authStore';
+import { workspaceLanding } from '@/utils/workspace';
 
 const HomeRedirect = () => {
-  const { user } = useAuthStore();
-  const level = user?.organizationContexts.find(
-    (context) => context.roleId === user.defaultContextId
-  )?.organizationLevel;
-  const route = level ? `/${level.toLowerCase()}` : '/district';
+  const { user, currentContextId } = useAuthStore();
+  const context = user?.organizationContexts.find((item) => item.roleId === currentContextId) ?? user?.organizationContexts[0];
+  const route = workspaceLanding(context);
   return <Navigate to={route} replace />;
 };
 
@@ -387,6 +389,7 @@ function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/pastoral/cases/:caseId" element={<ProtectedRoute><PastoralCaseDetailPage /></ProtectedRoute>} />
         <Route
           path="/pastoral/visits"
           element={
@@ -587,6 +590,8 @@ function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/finance/operations" element={<ProtectedRoute><FinanceOperationsPage /></ProtectedRoute>} />
+        <Route path="/my-work" element={<ProtectedRoute><MyWorkPage /></ProtectedRoute>} />
         <Route
           path="/finance/accounts"
           element={

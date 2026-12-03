@@ -146,10 +146,15 @@ export class DepositService {
   async overview(user: AuthorizedUser) {
     require(user, 'finance:view');
     const [sessions, deposits, funds] = await Promise.all([
-      prisma.cashSession.findMany({ where: { churchId: user.churchId, status: { in: ['SUBMITTED', 'RECONCILED'] } }, select: { id: true, status: true, snapshotJson: true, sessionDate: true }, take: 2000 }),
+      prisma.cashSession.findMany({ where: { churchId: user.churchId, status: { in: ['SUBMITTED', 'RECONCILED'] } }, select: { id: true, status: true, snapshotJson: true, sessionDate: true, handledBy: true, submissionNo: true }, take: 2000 }),
       prisma.deposit.findMany({ where: { churchId: user.churchId, status: { in: ['PENDING', 'VERIFIED'] } }, select: { status: true, currency: true, amount: true, cashSessionId: true }, take: 5000 }),
       fundService.list(user),
     ]);
+    // Cashier names enrich the selector but are not part of the accounting
+    // calculation. Keep the overview usable with legacy/test Prisma clients
+    // that omit this newly added display lookup.
+    const cashiers = (await prisma.member.findMany({ where: { id: { in: [...new Set(sessions.map((session) => session.handledBy))] } }, select: { id: true, firstName: true, lastName: true } })) ?? [];
+    const cashierById = new Map(cashiers.map((member) => [member.id, `${member.firstName} ${member.lastName}`]));
     const approved: Record<string, Prisma.Decimal> = {};
     const pending: Record<string, Prisma.Decimal> = {};
     let approvedSessions = 0;
@@ -177,7 +182,7 @@ export class DepositService {
         const receipts = parse<Snap>(s.snapshotJson)?.cashReceipts ?? {};
         const banked = bySession.get(s.id) ?? {};
         const outstanding = Object.fromEntries(Object.entries(receipts).map(([cur, v]) => [cur, D(v).minus(banked[cur] ?? 0).toFixed(2)]));
-        return { id: s.id, sessionDate: s.sessionDate, outstanding };
+        return { id: s.id, sessionDate: s.sessionDate, submissionNo: s.submissionNo, cashier: cashierById.get(s.handledBy) ?? 'Cashier', outstanding };
       })
       .filter((s) => Object.values(s.outstanding).some((v) => !D(v).isZero()));
     return {

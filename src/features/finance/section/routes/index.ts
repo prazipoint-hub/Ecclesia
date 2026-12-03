@@ -10,6 +10,8 @@ router.use(authenticate);
 router.get('/audits', authorize('section_audit:view'), sectionFinanceController.listAudits.bind(sectionFinanceController));
 router.post('/audits', authorize('section_audit:manage'), sectionFinanceController.startAudit.bind(sectionFinanceController));
 router.post('/audits/:auditId/complete', authorize('section_audit:manage'), sectionFinanceController.completeAudit.bind(sectionFinanceController));
+router.post('/audits/:auditId/findings', authorize('section_audit:manage'), sectionFinanceController.addAuditFinding.bind(sectionFinanceController));
+router.put('/audits/:auditId/findings/:findingId', authorize('section_audit:manage'), sectionFinanceController.updateAuditFinding.bind(sectionFinanceController));
 
 /**
  * GET /api/v2/sections/:sectionId/finance/dashboard

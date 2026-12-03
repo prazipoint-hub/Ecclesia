@@ -10,6 +10,7 @@ import type { CashSessionDetail, ReviewQueueItem } from '@/types/treasury';
 import { ApiError, FinanceNav, td, th, usePermissions } from './financeShared';
 import { MetricCard } from '@/components/common/MetricCard';
 import { SectionHeading } from '@/components/common/PageHeader';
+import { Printer } from 'lucide-react';
 
 const QUEUE = ['accounting', 'cash-sessions', 'review-queue'] as const;
 const base = '/api/v2/accounting/cash-sessions';
@@ -37,7 +38,7 @@ const ReviewPanel = ({ id, onDone }: { id: string; onDone: () => void }) => {
   const allEntered = counts.length > 0 && counts.every((c) => received[c.currency] !== undefined && received[c.currency] !== '' && Number.isFinite(Number(received[c.currency])));
   return (
     <section className={card} aria-label="Session review">
-      <SectionHeading title={`Cashier session #${d.submissionNo}`} description="Compare the submitted count with expected cash before making a custody decision." />
+      <div className="flex flex-wrap items-start justify-between gap-3"><SectionHeading title={`Cashier session #${d.submissionNo}`} description="Compare the submitted count with expected cash before making a custody decision." /><button type="button" className={`${secondaryBtn} print:hidden`} onClick={() => window.print()}><Printer className="h-4 w-4" />Print Handover</button></div>
       {d.changedSinceSubmission && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">Receipts changed after this was submitted. Approval will be refused; reject it so the cashier can resubmit.</p>}
       <div className="my-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Transaction count" value={d.receipts.length} context="Receipts in this handover" />
@@ -46,11 +47,15 @@ const ReviewPanel = ({ id, onDone }: { id: string; onDone: () => void }) => {
         <MetricCard label="Integrity check" value={d.changedSinceSubmission ? 'Changed' : 'Clear'} context={d.changedSinceSubmission ? 'Receipts changed after submission' : 'Snapshot unchanged'} tone={d.changedSinceSubmission ? 'danger' : 'positive'} />
       </div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <div><dt className="font-medium text-gray-600">Cashier</dt><dd>{d.cashierName ?? 'Cashier'}</dd></div>
+        <div><dt className="font-medium text-gray-600">Submitted</dt><dd>{d.submittedAt ? new Date(d.submittedAt).toLocaleString() : '—'}</dd></div>
         <div><dt className="font-medium text-gray-600">Expected cash (frozen at submission)</dt><dd><MoneyList value={d.snapshot?.expected ?? {}} /></dd></div>
         <div><dt className="font-medium text-gray-600">Cashier counted</dt><dd>{counts.map((c) => <span key={c.currency} className="mr-3 tabular-nums">{c.currency} {c.counted.toFixed(2)}</span>)}</dd></div>
         <div><dt className="font-medium text-gray-600">Non-cash collected (verified separately)</dt><dd><MoneyList value={d.snapshot?.other ?? {}} /></dd></div>
         <div><dt className="font-medium text-gray-600">Differences</dt><dd><MoneyList value={d.submission?.variances ?? {}} /></dd></div>
       </dl>
+      {counts.some((count) => count.denominations && Object.keys(count.denominations).length) && <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4"><h3 className="text-sm font-semibold text-gray-900">Submitted denominations</h3>{counts.map((count) => <p key={count.currency} className="mt-1 text-sm text-gray-700"><strong>{count.currency}:</strong> {Object.entries(count.denominations ?? {}).map(([denomination, quantity]) => `${quantity} × ${denomination}`).join(' · ') || 'Not supplied'}</p>)}</div>}
+      {d.history.length > 0 && <div className="mt-4"><h3 className="text-sm font-semibold text-gray-900">Prior submission and rejection history</h3><ul className="mt-2 space-y-1 text-sm text-gray-600">{d.history.map((event, index) => <li key={`${event.at}-${index}`}>{new Date(event.at).toLocaleString()} · {event.action.replace(/_/g, ' ')} · {event.actorName ?? 'Church officer'}{event.note ? ` — ${event.note}` : ''}</li>)}</ul></div>}
       {d.submission?.notes && <p className="mt-3 text-sm text-gray-700"><strong>Cashier note:</strong> {d.submission.notes}</p>}
       <div className="data-table-shell data-table-scroll mt-5"><table className="w-full"><caption className="sr-only">Receipts in this session</caption>
         <thead><tr><th className={th}>Receipt</th><th className={th}>Type</th><th className={th}>Method</th><th className={th}>Amount</th></tr></thead>
@@ -94,9 +99,10 @@ export const CashReviewPage = () => {
               <h2 className="mb-3 text-lg font-medium text-gray-900">Awaiting review</h2>
               {queue.isLoading ? <LoadingBlock /> : queue.error ? <ErrorBlock error={queue.error} /> : !queue.data?.length ? <EmptyBlock message="No submitted sessions." /> : (
                 <div className="overflow-x-auto"><table className="w-full"><caption className="sr-only">Submitted cash sessions</caption>
-                  <thead><tr><th className={th}>Submitted</th><th className={th}>Expected cash</th><th className={th}>Receipts</th><th className={th}>Flags</th><th className={th}><span className="sr-only">Action</span></th></tr></thead>
+                  <thead><tr><th className={th}>Session / cashier</th><th className={th}>Submitted</th><th className={th}>Expected cash</th><th className={th}>Receipts</th><th className={th}>Flags</th><th className={th}><span className="sr-only">Action</span></th></tr></thead>
                   <tbody>{queue.data.map((s) => (
                     <tr key={s.id} className="border-t">
+                      <td className={td}><span className="font-medium">Session {s.submissionNo}</span><span className="block text-xs text-gray-500">{s.cashierName ?? 'Cashier'}</span></td>
                       <td className={td}>{s.submittedAt ? new Date(s.submittedAt).toLocaleString() : '—'}</td>
                       <td className={td}><MoneyList value={s.expected} /></td>
                       <td className={td}>{s.receiptCount}</td>

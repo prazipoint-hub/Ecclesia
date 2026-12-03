@@ -1,14 +1,19 @@
 import { ChevronDown, Briefcase } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@stores/authStore';
 import { useRoleAware } from '@stores/roleAwareStore';
 import type { OrganizationLevel } from '@/types/auth';
+import { workspaceLanding } from '@/utils/workspace';
 
 const levelLabels: Record<OrganizationLevel, string> = {
   'CONFERENCE': 'Conference',
   'DISTRICT': 'District',
   'CIRCUIT': 'Circuit',
   'SECTION': 'Section',
+  'CHURCH': 'Church',
+  'ORGANIZATION': 'Organisation',
+  'COMMITTEE': 'Committee',
 };
 
 const roleLabels: Record<string, string> = {
@@ -23,8 +28,9 @@ const roleLabels: Record<string, string> = {
 
 export const RoleContextSwitcher = () => {
   const { user, switchContext, currentContextId } = useAuthStore();
-  const { getCurrentContext, isMultiRoleUser } = useRoleAware();
+  const { getCurrentContext } = useRoleAware();
   const [isOpen, setIsOpen] = useState(false);
+  const navigate = useNavigate();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -35,7 +41,7 @@ export const RoleContextSwitcher = () => {
     return () => document.removeEventListener('mousedown', close);
   }, []);
 
-  if (!user || !isMultiRoleUser()) {
+  if (!user || user.organizationContexts.length === 0) {
     return null;
   }
 
@@ -64,7 +70,7 @@ export const RoleContextSwitcher = () => {
           <div className="border-b border-gray-100 px-4 py-2">
             <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-gray-500">Switch appointment</p>
           </div>
-          <div className="max-h-64 space-y-1 overflow-y-auto px-1 py-1">
+          <div className="max-h-80 space-y-1 overflow-y-auto px-1 py-1">
             {user.organizationContexts.map((context) => (
               <button
                 key={context.roleId}
@@ -73,6 +79,7 @@ export const RoleContextSwitcher = () => {
                 aria-selected={currentContextId === context.roleId}
                 onClick={() => {
                   switchContext(context.roleId);
+                  navigate(workspaceLanding(context));
                   setIsOpen(false);
                 }}
                 className={`flex min-h-14 w-full flex-col gap-1 rounded-lg px-3 py-2 text-left text-sm transition ${

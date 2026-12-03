@@ -46,7 +46,7 @@ export interface Dashboard {
   priorityCases: Array<PastoralCaseLite & { member?: CareMember }>;
   followUps: { overdue: number; dueThisWeek: FollowUp[] };
   visitsLast30Days: number;
-  unvisitedMembers: { thresholdDays: number; count: number; activeMembers: number };
+  unvisitedMembers: { thresholdDays: number; count: number; activeMembers: number; members: Array<{ id: string; firstName: string; lastName: string; membershipNumber: string; phone: string | null; section: { name: string } | null }> };
   prayerRequests: Record<string, number>;
   flaggedAssessments: Assessment[];
 }
