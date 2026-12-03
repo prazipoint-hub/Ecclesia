@@ -125,10 +125,17 @@ export class ImportJobService {
     const rejected = n((g) => g.status === 'REJECTED');
     const failed = n((g) => g.status === 'FAILED');
     const awaitingDecision = n((g) => g.status === 'REVIEW' && !g.decision);
+    const duplicates = n((g) => g.status === 'REVIEW' && !g.decision);
     const readyToImport = n((g) => g.status === 'VALID' || (g.status === 'REVIEW' && (g.decision === 'CREATE' || !!g.decision?.startsWith('USE:'))));
     return {
       id: job.id, fileName: job.fileName, status: job.status, templateVersion: job.templateVersion, createdAt: job.createdAt, finishedAt: job.finishedAt,
-      counts: { totalRows: job.totalRows, imported, skipped, rejected, failed, awaitingDecision, readyToImport },
+      counts: {
+        totalRows: job.totalRows, imported, skipped, rejected, failed, awaitingDecision, readyToImport,
+        // Explicit operator-facing import summary buckets.  The existing names
+        // are retained for API compatibility; uncertain duplicates still need a
+        // human decision and are never merged automatically.
+        uploaded: job.totalRows, successful: imported, duplicates, requiringCorrection: rejected + failed,
+      },
       // Every source row lands in exactly one bucket; if this is false something is wrong and the job must not be reported as done.
       reconciles: imported + skipped + rejected + failed + awaitingDecision + readyToImport === job.totalRows,
       remaining: readyToImport + failed,

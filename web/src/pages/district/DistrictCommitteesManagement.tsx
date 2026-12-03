@@ -81,7 +81,7 @@ export const DistrictCommitteesManagement = () => {
             {committees.map((committee) => (
               <div
                 key={committee.id}
-                className="flex flex-col rounded-lg border border-gray-200/80 bg-white p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-lg"
+                className="flex flex-col rounded-card border border-gray-300 bg-white p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-lift"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1">

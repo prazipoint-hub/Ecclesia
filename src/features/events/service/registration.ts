@@ -38,14 +38,12 @@ export class RegistrationService {
   }
 
   async list(user: AuthorizedUser, eventId: string, query: { status?: string; skip: number; take: number }) {
-    require(user, 'event:registration:manage');
-    await eventInChurch(user, eventId);
+    await eventInChurch(user, eventId, 'event:registration:manage');
     return repository.listRegistrations(eventId, query.status, query);
   }
 
   async registerByStaff(user: AuthorizedUser, eventId: string, input: StaffRegistrationInput) {
-    require(user, 'event:registration:manage');
-    const event = await eventInChurch(user, eventId);
+    const event = await eventInChurch(user, eventId, 'event:registration:manage');
     this.assertOpen(event);
     const registeredBy = user.memberId ?? user.id;
     if (input.memberId) {
@@ -64,8 +62,7 @@ export class RegistrationService {
   }
 
   async cancelByStaff(user: AuthorizedUser, eventId: string, registrationId: string) {
-    require(user, 'event:registration:manage');
-    await eventInChurch(user, eventId);
+    await eventInChurch(user, eventId, 'event:registration:manage');
     const registration = await repository.findRegistrationById(user.churchId, eventId, registrationId);
     if (!registration) throw new NotFoundError('Registration');
     const result = await repository.cancelRegistration({ id: registrationId });

@@ -89,21 +89,23 @@ export class AccountingRepository {
   }
 
   // ---- reports
-  async sumsByAccount(churchId: string, range: { from?: Date; to?: Date }) {
+  async sumsByAccount(churchId: string, range: { from?: Date; to?: Date }, currency = 'USD') {
     const postDate: Prisma.DateTimeFilter = {};
     if (range.from) postDate.gte = range.from;
     if (range.to) postDate.lte = range.to;
     return prisma.journalLine.groupBy({
       by: ['accountId'],
-      where: { entry: { churchId, status: { in: POSTED_STATES }, ...(range.from || range.to ? { postDate } : {}) } },
+      where: { entry: { churchId, currency, status: { in: POSTED_STATES }, ...(range.from || range.to ? { postDate } : {}) } },
       _sum: { debit: true, credit: true },
     });
   }
-  async sumsByAccountAndFund(churchId: string, from: Date, to: Date) {
-    return prisma.journalLine.groupBy({
-      by: ['accountId', 'fundId'],
-      where: { entry: { churchId, status: { in: POSTED_STATES }, postDate: { gte: from, lte: to } } },
-      _sum: { debit: true, credit: true },
+  async sumsByAccountAndFund(churchId: string, from: Date, to: Date, currency: string) {
+    // Cost centre belongs to the journal header, so this cannot be expressed as a
+    // Prisma groupBy without losing that dimension. Budget rows are bounded at 300;
+    // the service aggregates this narrow, currency-filtered ledger slice in memory.
+    return prisma.journalLine.findMany({
+      where: { entry: { churchId, currency, status: { in: POSTED_STATES }, postDate: { gte: from, lte: to } } },
+      select: { accountId: true, fundId: true, debit: true, credit: true, entry: { select: { costCentreId: true } } },
     });
   }
   async accountLines(accountId: string, churchId: string, range: { from?: Date; to?: Date }, take: number) {
@@ -185,8 +187,8 @@ export class AccountingRepository {
   }
   async fundIncomeAndSpend(churchId: string) {
     const [income, spend] = await Promise.all([
-      prisma.receipt.groupBy({ by: ['fundId'], where: { churchId, status: { not: 'VOIDED' } }, _sum: { amount: true } }),
-      prisma.expenditure.groupBy({ by: ['fundId'], where: { churchId, status: { in: ['APPROVED', 'PAID'] } }, _sum: { amount: true } }),
+      prisma.receipt.groupBy({ by: ['fundId', 'currency'], where: { churchId, status: { not: 'VOIDED' } }, _sum: { amount: true } }),
+      prisma.expenditure.groupBy({ by: ['fundId', 'currency'], where: { churchId, status: { in: ['APPROVED', 'PAID'] } }, _sum: { amount: true } }),
     ]);
     return { income, spend };
   }
@@ -202,7 +204,9 @@ export class AccountingRepository {
 
   // ---- cash sessions
   findOpenCashSession(churchId: string, handledBy?: string | null) {
-    return prisma.cashSession.findFirst({ where: { churchId, status: 'OPEN', ...(handledBy ? { handledBy } : {}) } });
+    // A rejected handover still belongs to the cashier: surface it for correction and
+    // do not let a second session hide the outstanding reconciliation.
+    return prisma.cashSession.findFirst({ where: { churchId, status: { in: ['OPEN', 'REJECTED'] }, ...(handledBy ? { handledBy } : {}) } });
   }
   findCashSession(id: string) {
     return prisma.cashSession.findUnique({ where: { id } });

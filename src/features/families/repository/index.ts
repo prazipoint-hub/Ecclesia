@@ -1,23 +1,17 @@
 import { prisma } from '@/database';
 import { Family, FamilyRelationship, Prisma } from '@prisma/client';
-import { AuthorizedUser } from '@/types';
 
 export class FamilyRepository {
   /**
    * Find family by ID
    */
-  async findById(id: string, user: AuthorizedUser): Promise<(Family & { members: any[] }) | null> {
+  async findById(id: string): Promise<(Family & { members: any[] }) | null> {
     const family = await prisma.family.findUnique({
       where: { id },
       include: { members: true, church: true },
     });
 
     if (!family) return null;
-
-    // Authorization: user must be from same church
-    if (family.churchId !== user.churchId && !user.permissions.includes('family:view:all_churches')) {
-      return null;
-    }
 
     return family;
   }
@@ -27,13 +21,8 @@ export class FamilyRepository {
    */
   async listByChurch(
     churchId: string,
-    user: AuthorizedUser,
     options?: { skip?: number; take?: number; sectionId?: string }
   ): Promise<{ families: Family[]; total: number }> {
-    if (churchId !== user.churchId && !user.permissions.includes('family:view:all_churches')) {
-      return { families: [], total: 0 };
-    }
-
     const where: Prisma.FamilyWhereInput = { churchId };
     if (options?.sectionId) {
       where.sectionId = options.sectionId;

@@ -43,13 +43,22 @@ export const ReportParamsSchema = z
     endDate: z.coerce.date().optional(),
     sectionId: id.optional(),
     organizationId: id.optional(),
+    committeeId: id.optional(),
+    miniConferenceId: id.optional(),
+    circuitId: id.optional(),
+    districtId: id.optional(),
+    conferenceId: id.optional(),
     membershipStatus: z.string().trim().max(40).optional(),
     entityType: z.string().trim().max(60).optional(),
     entityId: z.string().trim().max(100).optional(),
     action: z.string().trim().max(100).optional(),
     eventType: z.string().trim().max(80).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    const targets = [value.sectionId, value.organizationId, value.committeeId, value.miniConferenceId, value.circuitId, value.districtId, value.conferenceId].filter(Boolean);
+    if (targets.length > 1) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Choose one report scope at a time' });
+  });
 
 const FormatEnum = z.enum(['PDF', 'CSV', 'XLSX', 'JSON']);
 const emails = z.array(z.string().trim().toLowerCase().email().max(190)).max(20);

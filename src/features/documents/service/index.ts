@@ -1,23 +1,24 @@
 import { randomBytes } from 'crypto';
 import { Prisma } from '@prisma/client';
-import { audit, require } from '@/features/shared';
+import { audit } from '@/features/shared';
 import type { AuthorizedUser } from '@/types';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
 import { documentRepository as repository } from '../repository';
-import type { CreateTemplateInput, GenerateDocumentInput, UpdateTemplateInput } from '../types';
+import type { CreateTemplateInput, GenerateDocumentInput, UpdateFileInput, UpdateTemplateInput, UploadFileInput } from '../types';
 import { fill, placeholdersIn, renderPdf, unknownPlaceholders } from './render';
+import { assertAt } from '@/features/access/service/scope';
 
 const isP2002 = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 const serial = (now: Date) => `DOC-${now.getUTCFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;
 
 export class DocumentService {
   async templates(user: AuthorizedUser, type?: string) {
-    require(user, 'document:view');
+    await this.requireAt(user, 'document:view');
     return repository.templates(user.churchId, type);
   }
 
   async createTemplate(user: AuthorizedUser, input: CreateTemplateInput) {
-    require(user, 'document:template:manage');
+    await this.requireAt(user, 'document:template:manage');
     this.assertPlaceholders(input.title, input.body);
     try {
       const t = await repository.createTemplate({ churchId: user.churchId, ...input });
@@ -30,7 +31,7 @@ export class DocumentService {
   }
 
   async updateTemplate(user: AuthorizedUser, id: string, input: UpdateTemplateInput) {
-    require(user, 'document:template:manage');
+    await this.requireAt(user, 'document:template:manage');
     const t = await repository.findTemplate(user.churchId, id);
     if (!t) throw new NotFoundError('Template');
     this.assertPlaceholders(input.title ?? t.title, input.body ?? t.body);
@@ -46,7 +47,7 @@ export class DocumentService {
 
   /** The text is rendered and frozen now, so later template edits never alter an issued document. */
   async generate(user: AuthorizedUser, input: GenerateDocumentInput, now = new Date()) {
-    require(user, 'document:generate');
+    await this.requireAt(user, 'document:generate');
     const template = await repository.findTemplate(user.churchId, input.templateId);
     if (!template) throw new NotFoundError('Template');
     if (!template.isActive) throw new ConflictError('This template is switched off');
@@ -86,17 +87,17 @@ export class DocumentService {
   }
 
   async list(user: AuthorizedUser, query: { type?: string; memberId?: string; skip: number; take: number }) {
-    require(user, 'document:view');
+    await this.requireAt(user, 'document:view');
     return repository.list(user.churchId, query);
   }
 
   async get(user: AuthorizedUser, id: string) {
-    require(user, 'document:view');
+    await this.requireAt(user, 'document:view');
     return this.find(user, id);
   }
 
   async pdf(user: AuthorizedUser, id: string) {
-    require(user, 'document:view');
+    await this.requireAt(user, 'document:view');
     const doc = await this.find(user, id);
     const church = await repository.church(user.churchId);
     const buffer = await renderPdf({ title: doc.title, content: doc.content, serial: doc.serial, churchName: church?.name ?? '', voided: Boolean(doc.voidedAt), type: doc.type });
@@ -105,7 +106,7 @@ export class DocumentService {
 
   /** A voided document stays on record and its PDF is stamped VOID; it is never deleted. */
   async void(user: AuthorizedUser, id: string, reason: string) {
-    require(user, 'document:generate');
+    await this.requireAt(user, 'document:generate');
     await this.find(user, id);
     const claimed = await repository.void(user.churchId, id, reason, new Date());
     if (claimed.count === 0) throw new ConflictError('This document is already void');
@@ -113,10 +114,56 @@ export class DocumentService {
     return this.find(user, id);
   }
 
+  async files(user: AuthorizedUser, query: { scopeType: 'CHURCH' | 'SECTION' | 'ORGANIZATION' | 'COMMITTEE'; scopeId: string; includeArchived: boolean; skip: number; take: number }) {
+    await assertAt(user, 'document:view', { type: query.scopeType, id: query.scopeId });
+    return repository.files(user.churchId, query);
+  }
+
+  async uploadFile(user: AuthorizedUser, input: UploadFileInput) {
+    await assertAt(user, 'document:manage', { type: input.scopeType, id: input.scopeId });
+    const actual = Buffer.from(input.content, 'base64');
+    if (actual.length !== input.size) throw new ValidationError('The uploaded file size does not match its content');
+    const file = await repository.createFile({ churchId: user.churchId, scopeType: input.scopeType, scopeId: input.scopeId, name: input.name, description: input.description ?? null, mimeType: input.mimeType, size: input.size, content: input.content, createdBy: user.id });
+    await audit(user, 'SCOPED_DOCUMENT_UPLOADED', 'SCOPED_DOCUMENT', file.id, { scopeType: input.scopeType, scopeId: input.scopeId, name: input.name, size: input.size });
+    const { content: _content, ...view } = file;
+    return view;
+  }
+
+  async fileContent(user: AuthorizedUser, id: string) {
+    const file = await this.scopedFile(user, id, 'document:view');
+    if (file.archivedAt) throw new ConflictError('This document is archived');
+    return { buffer: Buffer.from(file.content, 'base64'), filename: file.name, mimeType: file.mimeType };
+  }
+
+  async updateFile(user: AuthorizedUser, id: string, input: UpdateFileInput) {
+    const file = await this.scopedFile(user, id, 'document:manage');
+    if (file.archivedAt) throw new ConflictError('This document is archived');
+    const updated = await repository.updateFile(user.churchId, id, input);
+    await audit(user, 'SCOPED_DOCUMENT_UPDATED', 'SCOPED_DOCUMENT', id, { fields: Object.keys(input) });
+    const { content: _content, ...view } = updated;
+    return view;
+  }
+
+  async archiveFile(user: AuthorizedUser, id: string) {
+    await this.scopedFile(user, id, 'document:manage');
+    const result = await repository.archiveFile(user.churchId, id, user.id);
+    if (!result.count) throw new ConflictError('This document is already archived');
+    await audit(user, 'SCOPED_DOCUMENT_ARCHIVED', 'SCOPED_DOCUMENT', id);
+  }
+
   private async find(user: AuthorizedUser, id: string) {
     const doc = await repository.find(user.churchId, id);
     if (!doc) throw new NotFoundError('Document');
     return doc;
+  }
+  private async scopedFile(user: AuthorizedUser, id: string, permission: string) {
+    const file = await repository.findFile(user.churchId, id);
+    if (!file) throw new NotFoundError('Document');
+    await assertAt(user, permission, { type: file.scopeType as 'CHURCH' | 'SECTION' | 'ORGANIZATION' | 'COMMITTEE', id: file.scopeId });
+    return file;
+  }
+  private requireAt(user: AuthorizedUser, permission: string) {
+    return assertAt(user, permission, { type: 'CHURCH', id: user.churchId });
   }
   private assertPlaceholders(...texts: string[]) {
     const unknown = [...new Set(texts.flatMap(unknownPlaceholders))];

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { MyBadgePage } from './MyBadgePage';
 import { ScanPage } from './ScanPage';
 import { UpcomingEventsPage } from './UpcomingEventsPage';
 import { VolunteersPage } from './VolunteersPage';
+import { EventsPage } from '../EventsPage';
 
 vi.mock('@/utils/api', () => ({ apiClient: { get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 vi.mock('@/components/Layout/MainLayout', () => ({ MainLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
@@ -33,6 +34,22 @@ afterEach(() => { vi.useRealTimers(); });
 const upcoming = (over: Record<string, unknown>) => ({
   id: 'e1', title: 'Retreat', description: null, eventType: 'RETREAT', startDateTime: '2030-01-01T09:00:00Z', endDateTime: null, location: null,
   capacity: 10, registrationRequired: true, registered: 10, spotsLeft: 0, registeredByMe: false, ...over,
+});
+
+describe('event scheduling', () => {
+  test('the modal submits the form and creates an event', async () => {
+    const user = userEvent.setup();
+    signIn(['event:view', 'event:create']);
+    routeGets({ '/api/v2/events': { events: [] }, '/api/v2/members': { members: [] } });
+    post.mockResolvedValue({ data: { id: 'e1' } });
+    renderAt('/events', '/events', <EventsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Schedule event' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'UAT Service' } });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'SERVICE' } });
+    fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '2030-01-01T09:00' } });
+    fireEvent.submit(screen.getByLabelText('Title').closest('form')!);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/v2/events', expect.objectContaining({ title: 'UAT Service', eventType: 'SERVICE', startDateTime: expect.any(String) })));
+  });
 });
 
 describe('upcoming events', () => {

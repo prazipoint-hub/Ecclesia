@@ -14,7 +14,7 @@ export class AbsenceFollowUpService {
    * Events where nobody was marked present are skipped: attendance was not taken, so absence proves nothing.
    */
   async detect(user: AuthorizedUser, input: DetectAbsencesInput) {
-    require(user, 'absence:followup:manage');
+    await require(user, 'absence:followup:manage');
     const threshold = input.threshold ?? (await settingsReader.get(user.churchId, 'events.absenceThreshold'));
     const recent = await repository.recentEventsWithAttendance(user.churchId, input.eventType, new Date(), threshold);
     if (recent.length < threshold) {
@@ -33,7 +33,7 @@ export class AbsenceFollowUpService {
   }
 
   async list(user: AuthorizedUser, query: { status?: string; assignedTo?: string; skip: number; take: number }) {
-    require(user, 'absence:followup:manage');
+    await require(user, 'absence:followup:manage');
     return repository.listAbsences(
       { churchId: user.churchId, ...(query.status ? { status: query.status } : {}), ...(query.assignedTo ? { assignedTo: query.assignedTo } : {}) },
       query
@@ -41,7 +41,7 @@ export class AbsenceFollowUpService {
   }
 
   async assign(user: AuthorizedUser, id: string, assignedTo: string) {
-    require(user, 'absence:followup:manage');
+    await require(user, 'absence:followup:manage');
     const followUp = await repository.findAbsence(user.churchId, id);
     if (!followUp) throw new NotFoundError('Absence follow-up');
     if (followUp.status !== 'OPEN' && followUp.status !== 'CONTACTED') throw new ConflictError('A closed follow-up cannot be reassigned');
@@ -54,7 +54,7 @@ export class AbsenceFollowUpService {
   }
 
   async update(user: AuthorizedUser, id: string, input: UpdateAbsenceInput) {
-    require(user, 'absence:followup:manage');
+    await require(user, 'absence:followup:manage');
     const followUp = await repository.findAbsence(user.churchId, id);
     if (!followUp) throw new NotFoundError('Absence follow-up');
     if (!NEXT[followUp.status]?.includes(input.status)) throw new ConflictError(`A ${followUp.status.toLowerCase()} follow-up cannot become ${input.status.toLowerCase()}`);

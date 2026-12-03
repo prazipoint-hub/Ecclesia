@@ -87,23 +87,31 @@ export const JournalEditorPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title={isNew ? 'New journal entry' : e ? `Journal ${e.reference}` : 'Journal entry'} action={<Link to="/finance/journals" className={secondaryBtn}>Back to journals</Link>} />
         <FinanceNav />
         {!isNew && entry.isLoading ? <LoadingBlock /> : entry.error ? <ErrorBlock error={entry.error} /> : (
           <div className={`${card} space-y-4`}>
             {e && (
-              <p className="text-sm text-gray-600">
+              <div className="space-y-3 text-sm text-gray-600">
+              <p>
                 <span className={statusBadge(e.status)}>{e.status}</span> · Source {e.source}
                 {e.reversalReason && <> · Reason: {e.reversalReason}</>}
                 {e.reversesEntryId && <> · <Link className="text-primary-600 underline" to={`/finance/journals/${e.reversesEntryId}`}>Reverses another entry</Link></>}
               </p>
+              <dl className="grid gap-3 rounded-lg bg-gray-50 p-4 sm:grid-cols-3 lg:grid-cols-4">
+                {[
+                  ['Currency', e.currency], ['Transaction reference', e.transactionReference || '—'], ['Payment method', e.paymentMethod?.replace(/_/g, ' ') || '—'], ['Posted', e.postedAt ? new Date(e.postedAt).toLocaleString() : 'Not posted'],
+                  ['Cost centre', e.costCentreId || '—'], ['Committee', e.committeeId || '—'], ['Organisation', e.organizationId || '—'], ['Circuit / Section', e.circuitId || e.sectionId || '—'],
+                ].map(([label, value]) => <div key={label}><dt className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</dt><dd className="mt-1 font-medium text-gray-900">{value}</dd></div>)}
+              </dl>
+              </div>
             )}
             <div className="grid gap-3 sm:grid-cols-3">
               <FormField className="sm:col-span-2" label="Description" value={description} disabled={readOnly} onChange={(ev) => setDescription(ev.target.value)} />
               <FormField type="date" label="Post date" value={postDate} disabled={readOnly} onChange={(ev) => setPostDate(ev.target.value)} />
             </div>
-            <table className="min-w-full">
+            <div className="data-table-scroll"><table className="min-w-full">
               <thead><tr><th className={th}>Account</th><th className={th}>Fund</th><th className={th}>Memo</th><th className={`${th} text-right`}>Debit</th><th className={`${th} text-right`}>Credit</th><th /></tr></thead>
               <tbody>
                 {lines.map((l, i) => (
@@ -137,7 +145,7 @@ export const JournalEditorPage = () => {
                   <td className={`${num} font-medium`} data-testid="total-credit">{money(totalCredit)}</td><td />
                 </tr>
               </tfoot>
-            </table>
+            </table></div>
             {!readOnly && (
               <p role="status" className={`text-sm ${difference === 0 && totalDebit > 0 ? 'text-green-700' : 'text-red-600'}`}>
                 {difference === 0 ? (totalDebit > 0 ? 'Balanced' : 'Enter amounts') : `Out of balance by ${money(Math.abs(difference))}`}

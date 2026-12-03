@@ -3,7 +3,7 @@ import { prisma } from '@/database';
 import { logger } from '@/config/logger';
 import type { AuthorizedUser } from '@/types';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
-import { activeGrants, can } from '@/features/access/service/scope';
+import { activeGrants, allowedAt } from '@/features/access/service/scope';
 import { generateToken } from '@/features/auth/crypto';
 import { emailService } from '@/services/email';
 import { invitationEmail } from '@/services/email/templates';
@@ -15,13 +15,17 @@ const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const view = (c: {
   id: string; name: string; location: string | null; identificationNumber: string | null; status: string;
   registeredAt: Date | null; districtId: string | null; district?: { id: string; name: string; conference: { id: string; name: string } | null } | null;
+  churches?: Array<{ _count: { members: number } }>;
+  _count?: { churches: number };
 }) => ({
   id: c.id, name: c.name, location: c.location, identificationNumber: c.identificationNumber, status: c.status, registeredAt: c.registeredAt,
   district: c.district ? { id: c.district.id, name: c.district.name } : null,
   conference: c.district?.conference ? { id: c.district.conference.id, name: c.district.conference.name } : null,
+  churchCount: c._count?.churches ?? c.churches?.length ?? 0,
+  memberCount: c.churches?.reduce((sum, church) => sum + church._count.members, 0) ?? 0,
 });
 
-const include = { district: { include: { conference: true } } } as const;
+const include = { district: { include: { conference: true } }, churches: { select: { _count: { select: { members: true } } } }, _count: { select: { churches: true } } } as const;
 
 export class CircuitService {
   /**
@@ -30,8 +34,14 @@ export class CircuitService {
    * submit with the same idempotency key returns the circuit it already created.
    */
   async register(user: AuthorizedUser, input: RegisterCircuitInput, idempotencyKey?: string) {
+    // Resolve the requested hierarchy before authorisation so an altered or
+    // nonexistent District remains a normal 404/validation response rather
+    // than becoming an accidental cross-scope permission oracle.
+    const district = await prisma.district.findUnique({ where: { id: input.districtId }, include: { conference: true } });
+    if (!district || !district.conference) throw new NotFoundError('District');
+    if (district.conferenceId !== input.conferenceId) throw new ValidationError('That district does not belong to the selected conference');
     // Authority is checked against the district being registered into: a District or Conference grant covers it, a grant elsewhere does not.
-    if (!(await can(user, 'circuit:register', { type: 'DISTRICT', id: input.districtId }, { legacyGlobal: true }))) {
+    if (!(await allowedAt(user, 'circuit:register', { type: 'DISTRICT', id: input.districtId }))) {
       throw new ForbiddenError('Forbidden: circuit:register permission required for this district');
     }
 
@@ -44,10 +54,6 @@ export class CircuitService {
         return { circuit: view(existing), created: false };
       }
     }
-
-    const district = await prisma.district.findUnique({ where: { id: input.districtId }, include: { conference: true } });
-    if (!district || !district.conference) throw new NotFoundError('District');
-    if (district.conferenceId !== input.conferenceId) throw new ValidationError('That district does not belong to the selected conference');
 
     const duplicate = await prisma.circuit.findFirst({ where: { OR: [{ identificationNumber: input.identificationNumber }, { districtId: input.districtId, name: input.name }] } });
     if (duplicate) {
@@ -79,12 +85,20 @@ export class CircuitService {
         const member = await tx.member.create({
           data: { churchId: church.id, firstName: input.secretary.firstName, lastName: input.secretary.lastName, email, phone: input.secretary.phone ?? null, membershipNumber, membershipStatus: 'ACTIVE' },
         });
-        // Church-level capability for the existing church-scoped endpoints (they read the sign-in token), ...
-        await tx.leadershipAssignment.create({ data: { churchId: church.id, memberId: member.id, roleId: role.id, position: CIRCUIT_SECRETARY_ROLE } });
-        // ... and a circuit-scoped grant, applied only when the Secretary accepts the invitation.
+        // The onboarding secretary is an appointment, not a legacy assignment. The account may not exist yet;
+        // acceptInvitation synchronises its appointment-derived, circuit-scoped grant after creating it.
+        const position = await tx.positionDefinition.upsert({
+          where: { churchId_code: { churchId: church.id, code: 'CIRCUIT_SECRETARY' } },
+          update: { mappedRoleId: role.id },
+          create: { churchId: church.id, code: 'CIRCUIT_SECRETARY', name: CIRCUIT_SECRETARY_ROLE, groupName: 'Circuit onboarding', scopeKind: 'CIRCUIT', allowMultiple: false, mappedRoleId: role.id },
+        });
+        await tx.appointment.create({ data: { churchId: church.id, memberId: member.id, positionId: position.id, scopeType: 'CIRCUIT', scopeId: circuit.id, termStart: new Date(), status: 'ACTIVE', createdBy: user.id, approvedBy: user.id, approvedAt: new Date() } });
         const invitation = await tx.invitation.create({
           data: {
             churchId: church.id, email, memberId: member.id, invitedBy: user.id, tokenHash: hash, expiresAt: new Date(Date.now() + INVITATION_TTL_MS),
+            // These fields bind the invitation to this circuit for resend and
+            // onboarding progress. Effective access still comes only from the
+            // canonical appointment created above.
             grantRoleId: role.id, grantScopeType: 'CIRCUIT', grantScopeId: circuit.id,
           },
         });
@@ -114,7 +128,7 @@ export class CircuitService {
    * Refused once the Secretary has accepted: access is then managed through normal assignments.
    */
   async resendSecretaryInvitation(user: AuthorizedUser, circuitId: string) {
-    if (!(await can(user, 'circuit:register', { type: 'CIRCUIT', id: circuitId }, { legacyGlobal: true }))) throw new NotFoundError('Circuit');
+    if (!(await allowedAt(user, 'circuit:register', { type: 'CIRCUIT', id: circuitId }))) throw new NotFoundError('Circuit');
     const pending = await prisma.invitation.findFirst({ where: { grantScopeType: 'CIRCUIT', grantScopeId: circuitId, acceptedAt: null, revokedAt: null }, orderBy: { createdAt: 'desc' } });
     if (!pending) throw new ConflictError('There is no pending secretary invitation for this circuit');
     const church = await prisma.church.findUnique({ where: { id: pending.churchId }, select: { name: true } });
@@ -170,7 +184,7 @@ export class CircuitService {
 
   async changeStatus(user: AuthorizedUser, circuitId: string, status: string) {
     const circuit = await prisma.circuit.findUnique({ where: { id: circuitId }, include });
-    if (!circuit || !(await can(user, 'circuit:register', { type: 'CIRCUIT', id: circuitId }, { legacyGlobal: true }))) throw new NotFoundError('Circuit');
+    if (!circuit || !(await allowedAt(user, 'circuit:register', { type: 'CIRCUIT', id: circuitId }))) throw new NotFoundError('Circuit');
     if (!(CIRCUIT_TRANSITIONS[circuit.status] ?? []).includes(status)) throw new ConflictError(`A ${circuit.status} circuit cannot become ${status}`);
     // Compare-and-set on the old status so two admins cannot both apply a transition.
     const result = await prisma.circuit.updateMany({ where: { id: circuitId, status: circuit.status }, data: { status } });

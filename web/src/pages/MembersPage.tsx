@@ -109,7 +109,7 @@ export const MembersPage = () => {
 
   return (
     <MainLayout>
-      <div className="mx-auto max-w-[1440px] space-y-6">
+      <div className="app-page">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="page-eyebrow">People</p>
@@ -155,7 +155,7 @@ export const MembersPage = () => {
             </button>
           </div>
         ) : (
-          <section className="overflow-hidden rounded-lg border border-gray-200/80 bg-white shadow-card">
+          <section className="data-table-shell">
             <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
               <div className="flex items-center gap-3">
                 <span className="rounded-lg bg-primary-50 p-2 text-primary-700">

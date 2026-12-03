@@ -68,7 +68,7 @@ export const Modal = ({ open, title, onClose, children, footer }: ModalProps) =>
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/55 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/55 p-4 backdrop-blur-[2px]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -79,10 +79,10 @@ export const Modal = ({ open, title, onClose, children, footer }: ModalProps) =>
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-lg border border-white/20 bg-white shadow-lg"
+        className="max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-card border border-gray-200 bg-white shadow-menu"
       >
-        <div className="flex items-center justify-between border-b border-gray-100 px-6 py-5">
-          <h2 id={titleId} className="text-lg font-medium text-gray-900">
+        <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4 sm:px-6">
+          <h2 id={titleId} className="text-lg font-semibold text-gray-900">
             {title}
           </h2>
           <button
@@ -95,9 +95,9 @@ export const Modal = ({ open, title, onClose, children, footer }: ModalProps) =>
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="px-5 py-5 sm:px-6">{children}</div>
         {footer && (
-          <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-3">{footer}</div>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 bg-gray-50 px-5 py-4 sm:px-6">{footer}</div>
         )}
       </div>
     </div>

@@ -9,7 +9,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
 
 export class AttendanceAnalyticsService {
   async attendance(user: AuthorizedUser, query: AnalyticsQuery) {
-    require(user, 'attendance:analytics:view');
+    await require(user, 'attendance:analytics:view');
     const to = query.to ?? new Date();
     const from = query.from ?? new Date(to.getTime() - 90 * DAY);
     if (from > to) throw new ValidationError('The start date must be before the end date');

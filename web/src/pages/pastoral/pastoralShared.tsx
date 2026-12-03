@@ -69,7 +69,7 @@ export const Shell = ({ title, subtitle, action, permission, children }: { title
   const has = usePermissions();
   return (
     <MainLayout>
-      <div className="mx-auto max-w-[1440px] space-y-6">
+      <div className="app-page">
         <AdminHeader title={title} subtitle={subtitle} action={action} />
         <PastoralNav />
         {permission && !has(permission) ? <NoAccess permission={permission} /> : children}

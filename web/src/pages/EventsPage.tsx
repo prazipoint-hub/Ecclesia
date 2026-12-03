@@ -208,7 +208,7 @@ export const EventsPage = () => {
         ) : error ? (
           <ErrorNotice message={error} />
         ) : (
-          <section className="overflow-hidden rounded-lg border border-gray-200/80 bg-white shadow-card">
+          <section className="data-table-shell">
             <div className="flex items-center gap-3 border-b border-gray-100 px-5 py-4 sm:px-6">
               <span className="rounded-md bg-primary-50 p-2.5 text-primary-700">
                 <CalendarDays className="h-5 w-5" />
@@ -322,32 +322,32 @@ export const EventsPage = () => {
             required
             minLength={3}
             value={form.title}
-            onChange={(event) => setForm({ ...form, title: event.target.value })}
+            onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
           />
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField
               label="Type"
               required
               value={form.eventType}
-              onChange={(event) => setForm({ ...form, eventType: event.target.value })}
+              onChange={(event) => setForm((current) => ({ ...current, eventType: event.target.value }))}
             />
             <FormField
               label="Location (optional)"
               value={form.location}
-              onChange={(event) => setForm({ ...form, location: event.target.value })}
+              onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))}
             />
             <FormField
               label="Starts"
               required
               type="datetime-local"
               value={form.startDateTime}
-              onChange={(event) => setForm({ ...form, startDateTime: event.target.value })}
+              onChange={(event) => setForm((current) => ({ ...current, startDateTime: event.target.value }))}
             />
             <FormField
               label="Ends (optional)"
               type="datetime-local"
               value={form.endDateTime}
-              onChange={(event) => setForm({ ...form, endDateTime: event.target.value })}
+              onChange={(event) => setForm((current) => ({ ...current, endDateTime: event.target.value }))}
             />
             <FormField
               label="Capacity (optional)"
@@ -355,14 +355,14 @@ export const EventsPage = () => {
               inputMode="numeric"
               min={1}
               value={form.capacity}
-              onChange={(event) => setForm({ ...form, capacity: event.target.value })}
+              onChange={(event) => setForm((current) => ({ ...current, capacity: event.target.value }))}
             />
           </div>
           <label className="flex h-9 items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 text-sm font-medium text-gray-700">
             <input
               type="checkbox"
               checked={form.registrationRequired}
-              onChange={(event) => setForm({ ...form, registrationRequired: event.target.checked })}
+              onChange={(event) => setForm((current) => ({ ...current, registrationRequired: event.target.checked }))}
             />{' '}
             Registration required
           </label>

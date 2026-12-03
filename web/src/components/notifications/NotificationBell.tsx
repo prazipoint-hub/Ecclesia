@@ -77,7 +77,7 @@ export const NotificationBell = () => {
       </button>
 
       {open && (
-        <div role="region" aria-label="Recent notifications" className="absolute right-0 z-50 mt-2 w-80 rounded-lg border border-gray-200 bg-white shadow-lg">
+        <div role="region" aria-label="Recent notifications" className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-card border border-gray-300 bg-white shadow-menu">
           <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
             <h2 className="text-sm font-medium text-gray-900">Notifications</h2>
             <button

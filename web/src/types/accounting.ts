@@ -80,6 +80,14 @@ export interface JournalEntry {
   status: JournalStatus;
   source: JournalSource;
   sourceId: string | null;
+  currency: string;
+  transactionReference: string | null;
+  paymentMethod: string | null;
+  costCentreId: string | null;
+  committeeId: string | null;
+  organizationId: string | null;
+  circuitId: string | null;
+  sectionId: string | null;
   reversesEntryId: string | null;
   reversalReason: string | null;
   createdBy: string;
@@ -107,6 +115,7 @@ export interface SyncResult {
 
 export interface TrialBalance {
   asOf: string | null;
+  currency: string;
   rows: Array<{ accountId: string; code: string; name: string; type: AccountType; debit: number; credit: number }>;
   totalDebit: number;
   totalCredit: number;
@@ -123,6 +132,7 @@ export interface StatementRow {
 export interface IncomeStatement {
   from: string | null;
   to: string | null;
+  currency: string;
   revenue: StatementRow[];
   expenses: StatementRow[];
   totalRevenue: number;
@@ -132,6 +142,7 @@ export interface IncomeStatement {
 
 export interface BalanceSheet {
   asOf: string | null;
+  currency: string;
   assets: StatementRow[];
   liabilities: StatementRow[];
   equity: StatementRow[];
@@ -148,6 +159,7 @@ export interface BudgetSummary {
   id: string;
   name: string;
   fiscalYear: number;
+  currency: string;
   status: BudgetStatus;
   itemCount: number;
   approvedAt: string | null;
@@ -157,6 +169,7 @@ export interface Budget {
   id: string;
   name: string;
   fiscalYear: number;
+  currency: string;
   status: BudgetStatus;
   createdBy: string;
   approvedBy: string | null;
@@ -167,11 +180,12 @@ export interface Budget {
 export interface BudgetInput {
   name: string;
   fiscalYear: number;
+  currency: string;
   items: Array<{ accountId: string; fundId?: string; amount: number }>;
 }
 
 export interface BudgetVsActual {
-  budget: { id: string; name: string; fiscalYear: number; status: BudgetStatus };
+  budget: { id: string; name: string; fiscalYear: number; currency: string; status: BudgetStatus };
   items: Array<{
     id: string;
     accountId: string;
@@ -181,6 +195,8 @@ export interface BudgetVsActual {
     fundId: string | null;
     budgeted: number;
     actual: number;
+    consumed: number;
+    remaining: number;
     variance: number;
     percentUsed: number;
   }>;
@@ -200,14 +216,17 @@ export interface FundSummary {
   description: string | null;
   isActive: boolean;
   isRestricted: boolean;
-  totalReceived: number;
-  totalSpent: number;
-  balance: number;
+  restrictionPurpose?: string | null;
+  byCurrency: Array<{ currency: string; totalReceived: number; totalSpent: number; balance: number }>;
 }
 
 export interface CashSession {
   id: string;
-  status: 'OPEN' | 'CLOSED';
+  status: 'OPEN' | 'SUBMITTED' | 'REJECTED' | 'RECONCILED' | 'CLOSED';
+  currency: string;
+  submissionNo: number;
+  submittedAt: string | null;
+  reviewNote: string | null;
   openedAt: string;
   handledBy: string;
   openingBalance: number;

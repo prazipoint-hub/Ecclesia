@@ -72,9 +72,12 @@ export interface MonthPoint { month: string; income: number; spending: number }
 export interface FinanceBlock {
   incomeThisMonth: Record<string, number>;
   incomeThisMonthByType: Record<string, number>;
+  incomeThisMonthByTypeAndCurrency?: Record<string, number>;
   spendingThisMonth: number;
+  spendingThisMonthByCurrency?: Record<string, number>;
   awaitingApproval: number;
   months: MonthPoint[];
+  monthsByCurrency?: Record<string, MonthPoint[]>;
   note: string;
   truncated: boolean;
 }
@@ -94,7 +97,7 @@ export interface SectionDashboard {
   section: { id: string; name: string };
   members: MembersBlock | null;
   attendance: AttendanceBlock | null;
-  finance: { months: MonthPoint[] } | null;
+  finance: { months: MonthPoint[]; monthsByCurrency?: Record<string, MonthPoint[]> } | null;
 }
 export interface HierarchyChurchRow { churchId: string; name: string; circuit: string | null; activeMembers: number; eventsLast30Days: number; attendanceLast30Days: number }
 export interface HierarchyDashboard {

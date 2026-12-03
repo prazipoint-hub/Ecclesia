@@ -80,7 +80,7 @@ const label = (value: string) =>
     .replace(/\b\w/g, (letter: string) => letter.toUpperCase());
 
 const priorityStyle: Record<CasePriority, string> = {
-  LOW: 'bg-slate-100 text-slate-700',
+  LOW: 'bg-gray-100 text-gray-700',
   NORMAL: 'bg-sky-50 text-sky-700',
   HIGH: 'bg-amber-50 text-amber-800',
   URGENT: 'bg-red-50 text-red-800',
@@ -223,7 +223,7 @@ export const PastoralCasesPage = () => {
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-3">
-              <div className="rounded-lg border border-gray-200/80 bg-white p-5 shadow-card">
+              <div className="rounded-card border border-gray-300 bg-white p-5 shadow-card">
                 <p className="text-sm font-medium text-gray-500">Open or active</p>
                 <p className="mt-2 text-2xl font-medium text-gray-900">{activeCases}</p>
               </div>
@@ -239,12 +239,12 @@ export const PastoralCasesPage = () => {
                   }
                 </p>
               </div>
-              <div className="rounded-lg border border-gray-200/80 bg-white p-5 shadow-card">
+              <div className="rounded-card border border-gray-300 bg-white p-5 shadow-card">
                 <p className="text-sm font-medium text-gray-500">Recorded cases</p>
                 <p className="mt-2 text-2xl font-medium text-gray-900">{total}</p>
               </div>
             </div>
-            <section className="overflow-hidden rounded-lg border border-gray-200/80 bg-white shadow-card">
+            <section className="data-table-shell">
               <div className="flex items-center gap-3 border-b border-gray-100 px-5 py-4 sm:px-6">
                 <span className="rounded-md bg-primary-50 p-2.5 text-primary-700">
                   <HeartHandshake className="h-5 w-5" />

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { FormField } from '@/components/forms/FormField';
 import { FormSelect } from '@/components/forms/FormSelect';
+import { Modal } from '@/components/forms/Modal';
 import { ErrorNotice } from '@/pages/auth/AuthShell';
 import { apiClient } from '@/utils/api';
 import { getApiErrorMessage } from '@/utils/apiError';
@@ -103,6 +104,7 @@ export const PledgesPage = () => {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [cancelling, setCancelling] = useState<PledgeView | null>(null);
 
   const pledges = useQuery({
     queryKey: [...PLEDGES_KEY, page],
@@ -111,7 +113,7 @@ export const PledgesPage = () => {
   });
   const cancel = useMutation({
     mutationFn: async (id: string) => apiClient.put(`/api/v2/pledges/${id}/cancel`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: PLEDGES_KEY }),
+    onSuccess: () => { setCancelling(null); return queryClient.invalidateQueries({ queryKey: PLEDGES_KEY }); },
   });
 
   return (
@@ -154,7 +156,7 @@ export const PledgesPage = () => {
                           type="button"
                           className={secondaryBtn}
                           disabled={cancel.isPending}
-                          onClick={() => window.confirm(`Cancel the pledge "${pledge.name}"?`) && cancel.mutate(pledge.id)}
+                          onClick={() => setCancelling(pledge)}
                         >
                           Cancel pledge
                         </button>
@@ -167,6 +169,9 @@ export const PledgesPage = () => {
             </>
           ))}
       </div>
+      <Modal open={Boolean(cancelling)} title="Cancel this pledge?" onClose={() => setCancelling(null)} footer={<><button type="button" className={secondaryBtn} onClick={() => setCancelling(null)}>Keep pledge</button><button type="button" className={`${secondaryBtn} border-red-200 text-red-700 hover:bg-red-50`} disabled={cancel.isPending} onClick={() => cancelling && cancel.mutate(cancelling.id)}>{cancel.isPending ? 'Cancelling…' : 'Cancel pledge'}</button></>}>
+        <p className="text-sm text-gray-700">{cancelling ? `“${cancelling.name}” will stop accepting progress updates. Existing giving records remain unchanged.` : ''}</p>
+      </Modal>
     </MainLayout>
   );
 };

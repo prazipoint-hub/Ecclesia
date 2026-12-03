@@ -284,6 +284,10 @@ describe('leadership terms', () => {
     id: 't1', churchId: 'church-1', assignmentId: 'a1', termNumber: 1, startDate: new Date('2025-01-01'), plannedEndDate: null, endDate: null, status: 'ACTIVE', successorId: null,
     notes: null, assignment: assignment(), ...over,
   });
+  const appointment = (over: Record<string, unknown> = {}) => ({
+    id: 'a1', churchId: 'church-1', memberId: 'm1', positionId: 'p1', scopeType: 'CHURCH', scopeId: 'church-1', sectionId: null, committeeId: null, department: null,
+    termStart: new Date('2025-01-01'), termEnd: null, status: 'ACTIVE', createdBy: 'u1', approvedBy: 'u1', ...over,
+  });
 
   test('every route needs leadership:term:manage', async () => {
     for (const [method, path] of [['get', '/assignments'], ['get', '/terms'], ['post', '/assignments/a1/terms'], ['put', '/terms/t1/end']] as const) {
@@ -292,30 +296,31 @@ describe('leadership terms', () => {
   });
 
   test('assignments list shows the current term and defaults to active appointments in this church', async () => {
-    prisma.leadershipAssignment.findMany.mockResolvedValue([assignment([{ id: 't1', termNumber: 2, status: 'ACTIVE', startDate: new Date(), plannedEndDate: null }, { id: 't0', termNumber: 1, status: 'COMPLETED' }])]);
-    prisma.leadershipAssignment.count.mockResolvedValue(1);
+    prisma.appointment.findMany.mockResolvedValue([appointment({ member: { id: 'm1', firstName: 'Ada', lastName: 'Moyo', membershipNumber: 'M1' }, position: { name: 'Treasurer', mappedRoleId: 'r1' } })]);
+    prisma.appointment.count.mockResolvedValue(1);
     const res = await request(app).get('/api/v2/leadership/assignments').set(manage);
-    expect(res.body.items[0]).toMatchObject({ termCount: 2, currentTerm: { id: 't1', termNumber: 2 } });
-    const where = prisma.leadershipAssignment.findMany.mock.calls[0][0].where;
+    expect(res.body.items[0]).toMatchObject({ termCount: 1, currentTerm: { id: 'a1', termNumber: 1 } });
+    const where = prisma.appointment.findMany.mock.calls[0][0].where;
     expect(where.churchId).toBe('church-1');
     expect(where.OR).toBeDefined();
   });
 
   test('starting a term numbers it after the previous one and aligns the appointment end date', async () => {
-    prisma.leadershipAssignment.findUnique.mockResolvedValue(assignment([{ termNumber: 1, status: 'COMPLETED', endDate: new Date('2025-12-31') }]));
-    prisma.leadershipTerm.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 't2', ...data }));
-    prisma.leadershipAssignment.update.mockResolvedValue({});
+    prisma.appointment.findFirst.mockResolvedValue(appointment({ status: 'ENDED', termEnd: new Date('2025-12-31') }));
+    prisma.appointment.count.mockResolvedValue(1);
+    prisma.appointment.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'a2', ...data }));
+    prisma.user.findUnique.mockResolvedValue(null);
     const planned = new Date(Date.now() + 365 * 86400000).toISOString();
     const res = await request(app).post('/api/v2/leadership/assignments/a1/terms').set(manage).send({ startDate: '2026-01-01', plannedEndDate: planned });
     expect(res.status).toBe(201);
-    expect(prisma.leadershipTerm.create.mock.calls[0][0].data).toMatchObject({ churchId: 'church-1', assignmentId: 'a1', termNumber: 2 });
-    expect(prisma.leadershipAssignment.update.mock.calls[0][0]).toMatchObject({ where: { id: 'a1' }, data: { endDate: new Date(planned) } });
+    expect(prisma.appointment.create.mock.calls[0][0].data).toMatchObject({ churchId: 'church-1', memberId: 'm1', positionId: 'p1', status: 'ACTIVE' });
+    expect(prisma.leadershipTerm.create).not.toHaveBeenCalled();
   });
 
   test('cannot start a term while one is active, or before the last one ended', async () => {
-    prisma.leadershipAssignment.findUnique.mockResolvedValue(assignment([{ termNumber: 1, status: 'ACTIVE', endDate: null }]));
+    prisma.appointment.findFirst.mockResolvedValue(appointment());
     expect((await request(app).post('/api/v2/leadership/assignments/a1/terms').set(manage).send({})).status).toBe(409);
-    prisma.leadershipAssignment.findUnique.mockResolvedValue(assignment([{ termNumber: 1, status: 'COMPLETED', endDate: new Date('2026-06-01') }]));
+    prisma.appointment.findFirst.mockResolvedValue(appointment({ status: 'ENDED', termEnd: new Date('2026-06-01') }));
     expect((await request(app).post('/api/v2/leadership/assignments/a1/terms').set(manage).send({ startDate: '2026-01-01' })).status).toBe(400);
     expect(prisma.leadershipTerm.create).not.toHaveBeenCalled();
   });
@@ -326,42 +331,41 @@ describe('leadership terms', () => {
   });
 
   test("another church's appointment is 404", async () => {
-    prisma.leadershipAssignment.findUnique.mockResolvedValue(assignment([], { churchId: 'church-2' }));
+    prisma.appointment.findFirst.mockResolvedValue(null);
     expect((await request(app).post('/api/v2/leadership/assignments/a1/terms').set(manage).send({})).status).toBe(404);
   });
 
   test('ending a term closes the appointment on the same date, atomically', async () => {
-    prisma.leadershipTerm.findUnique.mockResolvedValueOnce(term()).mockResolvedValue(term({ status: 'COMPLETED' }));
+    prisma.appointment.findFirst.mockResolvedValue(appointment());
     prisma.member.findFirst.mockResolvedValue({ id: 'm2' });
-    prisma.leadershipTerm.updateMany.mockResolvedValue({ count: 1 });
-    prisma.leadershipAssignment.update.mockResolvedValue({});
+    prisma.appointment.updateMany.mockResolvedValue({ count: 1 });
     const res = await request(app).put('/api/v2/leadership/terms/t1/end').set(manage).send({ status: 'COMPLETED', endDate: '2026-06-30', successorId: 'm2' });
     expect(res.status).toBe(200);
-    expect(prisma.leadershipTerm.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: 't1', status: 'ACTIVE' }, data: { status: 'COMPLETED', successorId: 'm2' } });
-    expect(prisma.leadershipAssignment.update.mock.calls[0][0]).toEqual({ where: { id: 'a1' }, data: { endDate: new Date('2026-06-30') } });
+    expect(prisma.appointment.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: 'a1', status: 'ACTIVE' }, data: { status: 'ENDED', termEnd: new Date('2026-06-30') } });
+    expect(prisma.leadershipTerm.create).not.toHaveBeenCalled();
   });
 
   test('end-term validation: already ended, before start, self as successor, unknown successor, lost race', async () => {
-    prisma.leadershipTerm.findUnique.mockResolvedValue(term({ status: 'COMPLETED' }));
+    prisma.appointment.findFirst.mockResolvedValue(appointment({ status: 'ENDED' }));
     expect((await request(app).put('/api/v2/leadership/terms/t1/end').set(manage).send({ status: 'COMPLETED' })).status).toBe(409);
 
-    prisma.leadershipTerm.findUnique.mockResolvedValue(term());
+    prisma.appointment.findFirst.mockResolvedValue(appointment());
     expect((await request(app).put('/api/v2/leadership/terms/t1/end').set(manage).send({ status: 'COMPLETED', endDate: '2024-01-01' })).status).toBe(400);
     expect((await request(app).put('/api/v2/leadership/terms/t1/end').set(manage).send({ status: 'COMPLETED', successorId: 'm1' })).status).toBe(400);
     prisma.member.findFirst.mockResolvedValue(null);
     expect((await request(app).put('/api/v2/leadership/terms/t1/end').set(manage).send({ status: 'COMPLETED', successorId: 'ghost' })).status).toBe(400);
 
-    prisma.leadershipTerm.updateMany.mockResolvedValue({ count: 0 });
+    prisma.appointment.updateMany.mockResolvedValue({ count: 0 });
     expect((await request(app).put('/api/v2/leadership/terms/t1/end').set(manage).send({ status: 'TERMINATED' })).status).toBe(409);
     expect(prisma.leadershipAssignment.update).not.toHaveBeenCalled();
   });
 
   test('terms list can show what is expiring soon with days remaining', async () => {
     const planned = new Date(Date.now() + 10 * 86400000 + 3600000);
-    prisma.leadershipTerm.findMany.mockResolvedValue([{ ...term({ plannedEndDate: planned }), assignment: { position: 'Treasurer', member: { id: 'm1', firstName: 'Ada', lastName: 'Moyo' }, role: { name: 'Treasurer' }, committee: null } }]);
-    prisma.leadershipTerm.count.mockResolvedValue(1);
+    prisma.appointment.findMany.mockResolvedValue([{ ...appointment({ termEnd: planned }), member: { id: 'm1', firstName: 'Ada', lastName: 'Moyo', membershipNumber: 'M1' }, position: { name: 'Treasurer', mappedRoleId: 'r1' } }]);
+    prisma.appointment.count.mockResolvedValue(1);
     const res = await request(app).get('/api/v2/leadership/terms?expiringWithinDays=30').set(manage);
     expect(res.body.items[0]).toMatchObject({ roleName: 'Treasurer', daysRemaining: 11 });
-    expect(prisma.leadershipTerm.findMany.mock.calls[0][0].where).toMatchObject({ churchId: 'church-1', status: 'ACTIVE' });
+    expect(prisma.appointment.findMany.mock.calls[0][0].where).toMatchObject({ churchId: 'church-1', status: 'ACTIVE' });
   });
 });

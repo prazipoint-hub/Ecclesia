@@ -133,17 +133,19 @@ describe('AccountsPage', () => {
 });
 
 describe('CashSessionsPage', () => {
-  test('shows the server message when closing fails', async () => {
+  test('shows the server message when submitting a denomination count fails', async () => {
     const user = userEvent.setup();
     signIn(['finance:view', 'finance:cash_session:manage']);
     routeGets({
-      '/api/v2/accounting/cash-sessions/current': { id: 's1', status: 'OPEN', openedAt: '2026-04-01', handledBy: 'u1', openingBalance: 50, closedAt: null, countedBalance: null, cashPaidOut: null, expectedBalance: null, variance: null, notes: null, cashReceivedSoFar: 200, expectedBeforePayouts: 250 },
+      '/api/v2/accounting/cash-sessions/s1/detail': { id: 's1', live: { expected: { USD: 250 } }, submission: null },
+      '/api/v2/accounting/cash-sessions/current': { id: 's1', status: 'OPEN', currency: 'USD', openedAt: '2026-04-01', handledBy: 'u1', openingBalance: 50, closedAt: null, countedBalance: null, cashPaidOut: null, expectedBalance: null, variance: null, notes: null, cashReceivedSoFar: 200, expectedBeforePayouts: 250 },
       '/api/v2/accounting/cash-sessions': [],
     });
     post.mockRejectedValue(apiError('Notes are required when the count differs from the expected balance'));
     renderAt('/finance/cash-sessions', '/finance/cash-sessions', <CashSessionsPage />);
-    await user.type(await screen.findByLabelText('Counted cash'), '240');
-    await user.click(screen.getByRole('button', { name: 'Close session' }));
+    await user.type(await screen.findByLabelText('USD 100 quantity'), '2');
+    await user.type(screen.getByLabelText('USD 50 quantity'), '1');
+    await user.click(screen.getByRole('button', { name: 'Submit for review' }));
     expect(await screen.findByText('Notes are required when the count differs from the expected balance')).toBeInTheDocument();
   });
 });

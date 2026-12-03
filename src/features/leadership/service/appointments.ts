@@ -3,6 +3,7 @@ import { prisma } from '@/database';
 import { logger } from '@/config/logger';
 import type { AuthorizedUser } from '@/types';
 import { ConflictError, ForbiddenError, NotFoundError } from '@/types/errors';
+import { legacyLeadershipMigrationService } from './legacyMigration';
 
 const need = (user: AuthorizedUser, permission: string) => {
   if (!user.permissions.includes(permission)) throw new ForbiddenError(`Forbidden: ${permission} permission required`);
@@ -14,6 +15,7 @@ export const isEffective = (a: { status: string; termStart: Date; termEnd: Date 
 
 /** An inclusive end DATE ("2026-12-31") becomes the exclusive instant at the start of the next UTC day. */
 export const exclusiveEnd = (isoDate: string) => new Date(new Date(`${isoDate}T00:00:00.000Z`).getTime() + 24 * 60 * 60 * 1000);
+const inclusiveEndDate = (exclusive: Date | null) => exclusive ? new Date(exclusive.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10) : null;
 
 export class AppointmentService {
   /**
@@ -74,6 +76,9 @@ export class AppointmentService {
   /** Register of appointments. `asOf` gives the historical register: who held what on that date (approved appointments only). */
   async list(user: AuthorizedUser, q: { asOf?: Date; status?: string; positionCode?: string; page: number; pageSize: number }) {
     need(user, 'leadership:appointment:view');
+    // Read-through bridge: the register is canonical even while old records are
+    // retained for rollback/history. The migration is idempotent and creates no people.
+    await legacyLeadershipMigrationService.migrateChurch(user.churchId);
     const where: Prisma.AppointmentWhereInput = { churchId: user.churchId };
     if (q.status) where.status = q.status;
     if (q.positionCode) where.position = { code: q.positionCode };
@@ -91,7 +96,7 @@ export class AppointmentService {
       total,
       appointments: rows.map((a) => ({
         id: a.id, member: { id: a.memberId, name: `${a.member.firstName} ${a.member.lastName}`, membershipNumber: a.member.membershipNumber }, position: a.position,
-        scope: { type: a.scopeType, id: a.scopeId }, department: a.department, termStart: a.termStart, termEnd: a.termEnd, status: a.status, current: isEffective(a, now),
+        scope: { type: a.scopeType, id: a.scopeId }, department: a.department, termStart: a.termStart, termEnd: inclusiveEndDate(a.termEnd), status: a.status, current: isEffective(a, now),
       })),
     };
   }

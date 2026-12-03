@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { familyController } from '../controller';
 import { authenticate } from '@/middleware/auth';
-import { authorize } from '@/middleware/authorization';
+import { authorizeOrScoped } from '@/middleware/authorization';
 
 const router = Router();
 
@@ -16,7 +16,7 @@ router.get('/', familyController.listFamilies.bind(familyController));
  * POST /api/v2/families
  * Required permission: family:create
  */
-router.post('/', authorize('family:create'), familyController.createFamily.bind(familyController));
+router.post('/', authorizeOrScoped('family:create'), familyController.createFamily.bind(familyController));
 
 /**
  * GET /api/v2/families/:id
@@ -34,7 +34,7 @@ router.get('/:id/members', familyController.getFamilyMembers.bind(familyControll
  */
 router.post(
   '/:id/members',
-  authorize('family:update'),
+  authorizeOrScoped('family:update'),
   familyController.addMemberToFamily.bind(familyController)
 );
 

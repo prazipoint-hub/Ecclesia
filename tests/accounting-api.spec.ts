@@ -81,11 +81,12 @@ describe('chart of accounts', () => {
 
   test('seeding adds only the missing standard accounts and is repeatable', async () => {
     prisma.ledgerAccount.findMany.mockResolvedValue([account('1000', 'ASSET'), account('4000', 'REVENUE')]);
-    prisma.ledgerAccount.createMany.mockResolvedValue({ count: 15 });
+    prisma.ledgerAccount.createMany.mockResolvedValue({ count: 24 });
     const res = await request(app).post('/api/v2/accounting/accounts/seed-default').set(as('finance:coa:manage'));
-    expect(res.body).toEqual({ added: 15, existing: 2 });
+    expect(res.body).toEqual({ added: 24, existing: 2 });
     const created = prisma.ledgerAccount.createMany.mock.calls[0][0].data as { code: string; isSystem: boolean; churchId: string }[];
     expect(created.map((a) => a.code)).not.toContain('1000');
+    expect(created.map((a) => a.code)).toEqual(expect.arrayContaining(['10000', '20000', '30000', '40000', '50000', '60000', '70000', '80000']));
     expect(created.every((a) => a.isSystem && a.churchId === 'church-1')).toBe(true);
   });
 
@@ -193,6 +194,25 @@ describe('journal entries', () => {
     expect(data.lines.createMany.data).toHaveLength(2);
   });
 
+  test('persists validated accounting dimensions without modifying journal lines', async () => {
+    prisma.costCentre.findUnique.mockResolvedValue({ id: 'cc-1', churchId: 'church-1', isActive: true });
+    prisma.committee.findUnique.mockResolvedValue({ id: 'committee-1', churchId: 'church-1' });
+    prisma.organization.findUnique.mockResolvedValue({ id: 'organization-1', churchId: 'church-1' });
+    prisma.section.findUnique.mockResolvedValue({ id: 'section-1', churchId: 'church-1' });
+    prisma.circuit.findUnique.mockResolvedValue({ id: 'circuit-1', churches: [{ id: 'church-1' }] });
+    const res = await post({ lines: bodyLines, currency: 'zwl', transactionReference: 'TX-7', paymentMethod: 'CASH', costCentreId: 'cc-1', committeeId: 'committee-1', organizationId: 'organization-1', sectionId: 'section-1', circuitId: 'circuit-1' });
+    expect(res.status).toBe(201);
+    expect(prisma.journalEntry.create.mock.calls[0][0].data).toMatchObject({ currency: 'ZWL', transactionReference: 'TX-7', paymentMethod: 'CASH', costCentreId: 'cc-1', committeeId: 'committee-1', organizationId: 'organization-1', sectionId: 'section-1', circuitId: 'circuit-1' });
+  });
+
+  test('rejects a cost centre or financial scope outside the church', async () => {
+    prisma.costCentre.findUnique.mockResolvedValue({ id: 'cc-other', churchId: 'church-2', isActive: true });
+    expect((await post({ lines: bodyLines, costCentreId: 'cc-other' })).status).toBe(400);
+    prisma.costCentre.findUnique.mockResolvedValue({ id: 'cc-1', churchId: 'church-1', isActive: true });
+    prisma.organization.findUnique.mockResolvedValue({ id: 'organization-other', churchId: 'church-2' });
+    expect((await post({ lines: bodyLines, costCentreId: 'cc-1', organizationId: 'organization-other' })).status).toBe(400);
+  });
+
   test('a reference collision is retried with the next number', async () => {
     prisma.journalEntry.create.mockRejectedValueOnce(P2002('churchId_reference')).mockResolvedValue(entry());
     prisma.journalEntry.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
@@ -219,6 +239,36 @@ describe('journal entries', () => {
 
     prisma.journalEntry.updateMany.mockResolvedValue({ count: 0 });
     expect((await request(app).post('/api/v2/accounting/journals/je1/post').set(asOther('finance:journal:approve'))).status).toBe(409);
+  });
+
+  test('an approved budget reserves only its own currency and denies over-budget or unapproved expense posting', async () => {
+    const expenseEntry = entry({
+      currency: 'USD',
+      lines: [
+        { id: 'l1', accountId: 'acc-1100', debit: D(0), credit: D(75), memo: null, fundId: null, account: { code: '1100', name: 'Bank', type: 'ASSET' } },
+        { id: 'l2', accountId: 'acc-5000', debit: D(75), credit: D(0), memo: null, fundId: null, account: { code: '5000', name: 'Admin', type: 'EXPENSE' } },
+      ],
+    });
+    prisma.journalEntry.findUnique.mockResolvedValue(expenseEntry);
+    prisma.ledgerAccount.findMany.mockResolvedValue([account('1100', 'ASSET'), account('5000', 'EXPENSE')]);
+    prisma.budget.findFirst.mockResolvedValueOnce({ id: 'b1', items: [{ id: 'bi1', accountId: 'acc-5000', fundId: null, costCentreId: null, amount: D(100), consumedAmount: D(0) }] }).mockResolvedValueOnce({ id: 'b1', status: 'APPROVED', currency: 'USD' });
+    prisma.budgetItem.updateMany.mockResolvedValue({ count: 1 });
+    prisma.journalEntry.updateMany.mockResolvedValue({ count: 1 });
+    expect((await request(app).post('/api/v2/accounting/journals/je1/post').set(asOther('finance:journal:approve'))).status).toBe(200);
+    expect(prisma.budgetItem.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: 'bi1', consumedAmount: { lte: D(25) } }, data: { consumedAmount: { increment: D(75) } } });
+
+    prisma.budget.findFirst.mockReset();
+    prisma.budget.findFirst.mockResolvedValueOnce({ id: 'b1', items: [{ id: 'bi1', accountId: 'acc-5000', fundId: null, costCentreId: null, amount: D(100), consumedAmount: D(75) }] }).mockResolvedValueOnce({ id: 'b1', status: 'APPROVED', currency: 'USD' });
+    prisma.budgetItem.updateMany.mockResolvedValue({ count: 0 });
+    expect((await request(app).post('/api/v2/accounting/journals/je1/post').set(asOther('finance:journal:approve'))).status).toBe(409);
+
+    prisma.budget.findFirst.mockReset();
+    prisma.budget.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'draft', status: 'DRAFT', currency: 'USD' });
+    expect((await request(app).post('/api/v2/accounting/journals/je1/post').set(asOther('finance:journal:approve'))).status).toBe(400);
+
+    prisma.budget.findFirst.mockReset();
+    prisma.budget.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'zwg', status: 'APPROVED', currency: 'ZWG' });
+    expect((await request(app).post('/api/v2/accounting/journals/je1/post').set(asOther('finance:journal:approve'))).status).toBe(400);
   });
 
   test('posted entries cannot be posted again, edited or deleted', async () => {
@@ -469,10 +519,10 @@ describe('reports', () => {
 describe('budgets', () => {
   const create = as('finance:budget:create');
   const budgetRow = (over: Record<string, unknown> = {}) => ({
-    id: 'b1', churchId: 'church-1', name: '2026', fiscalYear: 2026, status: 'DRAFT', createdBy: 'user-1', approvedBy: null, approvedAt: null,
+    id: 'b1', churchId: 'church-1', name: '2026', fiscalYear: 2026, currency: 'USD', status: 'DRAFT', createdBy: 'user-1', approvedBy: null, approvedAt: null,
     items: [
-      { id: 'i1', accountId: 'acc-4000', fundId: null, amount: D('1000'), account: { code: '4000', name: 'Tithes', type: 'REVENUE' } },
-      { id: 'i2', accountId: 'acc-5000', fundId: null, amount: D('400'), account: { code: '5000', name: 'Admin', type: 'EXPENSE' } },
+      { id: 'i1', accountId: 'acc-4000', fundId: null, costCentreId: null, amount: D('1000'), consumedAmount: D('0'), account: { code: '4000', name: 'Tithes', type: 'REVENUE' } },
+      { id: 'i2', accountId: 'acc-5000', fundId: null, costCentreId: null, amount: D('400'), consumedAmount: D('0'), account: { code: '5000', name: 'Admin', type: 'EXPENSE' } },
     ],
     ...over,
   });
@@ -506,27 +556,29 @@ describe('budgets', () => {
   });
 
   test('budget versus actual: favourable variances are positive, percentages are of the budget', async () => {
-    prisma.budget.findUnique.mockResolvedValue(budgetRow({ status: 'APPROVED' }));
-    prisma.journalLine.groupBy.mockResolvedValue([
-      { accountId: 'acc-4000', fundId: 'f1', _sum: { debit: D('0'), credit: D('600.50') } },
-      { accountId: 'acc-4000', fundId: null, _sum: { debit: D('10'), credit: D('300') } },
-      { accountId: 'acc-5000', fundId: null, _sum: { debit: D('450'), credit: D('0') } },
+    const approvedBudget = budgetRow({ status: 'APPROVED' });
+    approvedBudget.items[1].consumedAmount = D('450');
+    prisma.budget.findUnique.mockResolvedValue(approvedBudget);
+    prisma.journalLine.findMany.mockResolvedValue([
+      { accountId: 'acc-4000', fundId: 'f1', debit: D('0'), credit: D('600.50'), entry: { costCentreId: null } },
+      { accountId: 'acc-4000', fundId: null, debit: D('10'), credit: D('300'), entry: { costCentreId: null } },
+      { accountId: 'acc-5000', fundId: null, debit: D('450'), credit: D('0'), entry: { costCentreId: null } },
     ]);
     const res = await request(app).get('/api/v2/accounting/budgets/b1/vs-actual').set(as('finance:view'));
     const [revenue, expense] = res.body.items;
     expect(revenue).toMatchObject({ budgeted: 1000, actual: 890.5, variance: -109.5, percentUsed: 89.1 });
-    expect(expense).toMatchObject({ budgeted: 400, actual: 450, variance: -50, percentUsed: 112.5 });
+    expect(expense).toMatchObject({ budgeted: 400, actual: 450, consumed: 450, remaining: -50, variance: -50, percentUsed: 112.5 });
     expect(res.body.totals).toMatchObject({ revenueBudgeted: 1000, revenueActual: 890.5, expenseActual: 450, surplusBudgeted: 600, surplusActual: 440.5 });
-    const range = prisma.journalLine.groupBy.mock.calls[0][0].where.entry.postDate;
+    const range = prisma.journalLine.findMany.mock.calls[0][0].where.entry.postDate;
     expect(range.gte.toISOString()).toBe('2026-01-01T00:00:00.000Z');
     expect(range.lte.toISOString()).toBe('2026-12-31T23:59:59.999Z');
   });
 
   test('a fund-specific item only counts that fund', async () => {
-    prisma.budget.findUnique.mockResolvedValue(budgetRow({ items: [{ id: 'i1', accountId: 'acc-4000', fundId: 'f1', amount: D('1000'), account: { code: '4000', name: 'Tithes', type: 'REVENUE' } }] }));
-    prisma.journalLine.groupBy.mockResolvedValue([
-      { accountId: 'acc-4000', fundId: 'f1', _sum: { debit: D('0'), credit: D('250') } },
-      { accountId: 'acc-4000', fundId: 'f2', _sum: { debit: D('0'), credit: D('999') } },
+    prisma.budget.findUnique.mockResolvedValue(budgetRow({ items: [{ id: 'i1', accountId: 'acc-4000', fundId: 'f1', costCentreId: null, amount: D('1000'), consumedAmount: D('0'), account: { code: '4000', name: 'Tithes', type: 'REVENUE' } }] }));
+    prisma.journalLine.findMany.mockResolvedValue([
+      { accountId: 'acc-4000', fundId: 'f1', debit: D('0'), credit: D('250'), entry: { costCentreId: null } },
+      { accountId: 'acc-4000', fundId: 'f2', debit: D('0'), credit: D('999'), entry: { costCentreId: null } },
     ]);
     const res = await request(app).get('/api/v2/accounting/budgets/b1/vs-actual').set(as('finance:view'));
     expect(res.body.items[0].actual).toBe(250);
@@ -542,7 +594,7 @@ describe('funds and receipts', () => {
     prisma.receipt.groupBy.mockResolvedValue([{ fundId: 'f1', _sum: { amount: D('300.30') } }]);
     prisma.expenditure.groupBy.mockResolvedValue([{ fundId: 'f1', _sum: { amount: D('100.10') } }]);
     const res = await request(app).get('/api/v2/accounting/funds').set(as('finance:view'));
-    expect(res.body[0]).toMatchObject({ totalReceived: 300.3, totalSpent: 100.1, balance: 200.2 });
+    expect(res.body[0]).toMatchObject({ byCurrency: [{ currency: 'USD', totalReceived: 300.3, totalSpent: 100.1, balance: 200.2 }] });
     expect(prisma.receipt.groupBy.mock.calls[0][0].where).toEqual({ churchId: 'church-1', status: { not: 'VOIDED' } });
   });
 
@@ -550,8 +602,8 @@ describe('funds and receipts', () => {
     prisma.financialAccount.findUnique.mockResolvedValue(null);
     prisma.financialAccount.create.mockResolvedValue({ id: 'fa' });
     prisma.fund.create.mockResolvedValue(fund());
-    expect((await request(app).post('/api/v2/accounting/funds').set(manage).send({ name: 'Building', isRestricted: true })).status).toBe(201);
-    expect(prisma.fund.create.mock.calls[0][0].data).toMatchObject({ churchId: 'church-1', accountId: 'fa', isRestricted: true });
+    expect((await request(app).post('/api/v2/accounting/funds').set(manage).send({ name: 'Building', isRestricted: true, restrictionPurpose: 'building' })).status).toBe(201);
+    expect(prisma.fund.create.mock.calls[0][0].data).toMatchObject({ churchId: 'church-1', accountId: 'fa', isRestricted: true, restrictionPurpose: 'building' });
     prisma.fund.create.mockRejectedValue(P2002('churchId_name'));
     expect((await request(app).post('/api/v2/accounting/funds').set(manage).send({ name: 'Building' })).status).toBe(409);
   });

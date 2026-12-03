@@ -47,7 +47,7 @@ export const AssessmentsPage = () => {
             </form>
           )}
           <DataState query={list.query} empty="No assessments for this member.">
-            <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+            <div className="data-table-shell data-table-scroll">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead><tr><th className={th}>Date</th>{DIMS.map((d) => <th key={d} className={th}>{d}</th>)}</tr></thead>
                 <tbody className="divide-y divide-gray-100">

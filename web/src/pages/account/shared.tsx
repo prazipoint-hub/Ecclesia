@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PageHeader as StandardPageHeader } from '@/components/common/PageHeader';
 import { getApiErrorMessage } from '@/utils/apiError';
 
-export const card = 'rounded-lg border border-gray-200/80 bg-white p-5 shadow-card sm:p-6';
+export const card = 'rounded-card border border-gray-300 bg-white p-5 shadow-card sm:p-6';
 export const primaryBtn =
-  'inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-primary-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60';
+  'inline-flex h-[42px] items-center justify-center gap-2 rounded-[10px] border border-primary-700 bg-primary-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:-translate-y-px hover:border-primary-800 hover:bg-primary-800 disabled:cursor-not-allowed disabled:opacity-60 disabled:transform-none';
 export const secondaryBtn =
-  'inline-flex h-9 items-center justify-center gap-2 rounded-md border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm hover:border-primary-200 hover:bg-primary-50 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-60';
+  'inline-flex h-[42px] items-center justify-center gap-2 rounded-[10px] border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-primary-700 shadow-sm hover:-translate-y-px hover:border-primary-300 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-60 disabled:transform-none';
 
 export const formatMoney = (amount: number, currency: string): string => {
   try {
@@ -27,20 +28,13 @@ export const titleCase = (value: string | null | undefined): string =>
   value ? value.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (char) => char.toUpperCase()) : '—';
 
 export const PageHeader = ({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) => (
-  <div className="flex flex-wrap items-end justify-between gap-4">
-    <div>
-      <Link to="/my-account" className="page-eyebrow hover:text-primary-900">
-        My Account
-      </Link>
-      <h1 className="mt-2 text-2xl font-medium text-gray-950 sm:text-2xl">{title}</h1>
-      {subtitle && <p className="mt-2 max-w-2xl text-gray-600">{subtitle}</p>}
-    </div>
-    {action}
-  </div>
+  <StandardPageHeader title={title} description={subtitle} eyebrow="My Account" actions={action}>
+    <Link to="/my-account" className="sr-only">Back to My Account</Link>
+  </StandardPageHeader>
 );
 
 export const LoadingBlock = ({ label = 'Loading…' }: { label?: string }) => (
-  <div role="status" className="flex min-h-32 items-center justify-center gap-3 rounded-lg border border-gray-200/80 bg-white py-8 text-sm font-medium text-gray-500 shadow-card">
+  <div role="status" className="flex min-h-32 items-center justify-center gap-3 rounded-card border border-gray-300 bg-white py-8 text-sm font-medium text-gray-500 shadow-card">
     <Loader2 className="h-5 w-5 animate-spin text-primary-600" /> {label}
   </div>
 );
@@ -60,8 +54,8 @@ export const ErrorBlock = ({ error, onRetry }: { error: unknown; onRetry?: () =>
 );
 
 export const EmptyBlock = ({ message }: { message: string }) => (
-  <div className="flex min-h-36 flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-white/60 p-6 text-center">
-    <span className="mb-3 rounded-md bg-gray-100 p-2.5 text-gray-500"><Inbox className="h-5 w-5" /></span>
+  <div className="flex min-h-36 flex-col items-center justify-center rounded-card border border-dashed border-gray-300 bg-white p-6 text-center">
+    <Inbox className="mb-3 h-7 w-7 text-primary-600" />
     <p className="max-w-md text-sm leading-relaxed text-gray-500">{message}</p>
   </div>
 );

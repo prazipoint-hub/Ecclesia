@@ -206,9 +206,12 @@ describe('section finance: expenditure requests', () => {
   });
 
   test('submits for approval as the signed-in user, scoped to the path section', async () => {
+    prisma.approvalWorkflowRun.upsert.mockImplementation((async ({ create }: any) => ({ id: 'workflow-1', ...create })) as never);
     const res = await post({ ...body, requestedBy: '55555555-5555-4555-8555-555555555555', description: 'for hall' });
     expect(res.status).toBe(201);
     expect(prisma.sectionExpenditure.create.mock.calls[0][0].data).toMatchObject({ sectionId: SEC, status: 'SUBMITTED', requestedBy: USER, amount: 40, description: 'for hall', attachments: [] });
+    expect(prisma.approvalWorkflowRun.upsert.mock.calls[0][0].create).toMatchObject({ workflowCode: 'SECTION', expenditureKind: 'SECTION', scopeType: 'SECTION', scopeId: SEC });
+    expect(prisma.approvalWorkflowRun.upsert.mock.calls[0][0].create.steps.create.map((step: any) => step.position)).toEqual(['Secretary', 'Section Leader', 'Treasurer']);
     expect(actions()).toEqual(['SECTION_EXPENDITURE_REQUESTED']);
   });
 
@@ -304,6 +307,31 @@ describe('section finance: approval', () => {
     expect(prisma.sectionExpenditure.updateMany.mock.calls[0][0].data.status).toBe('REJECTED');
     expect(actions()).toEqual(['SECTION_EXPENDITURE_REJECTED']);
     expect(prisma.notification.create.mock.calls[0][0].data.type).toBe('SECTION_EXPENDITURE_REJECTED');
+  });
+
+  test('a staged request records only the current canonical role decision and remains submitted until the final stage', async () => {
+    prisma.approvalWorkflowRun.findUnique.mockResolvedValue({
+      id: 'workflow-1', scopeType: 'SECTION', scopeId: SEC, status: 'PENDING', currentStage: 1,
+      steps: [
+        { id: 'step-1', stage: 1, position: 'Secretary', status: 'PENDING' },
+        { id: 'step-2', stage: 2, position: 'Section Leader', status: 'PENDING' },
+        { id: 'step-3', stage: 3, position: 'Treasurer', status: 'PENDING' },
+      ],
+    });
+    prisma.appointment.findFirst.mockResolvedValue({ id: 'appointment-secretary' });
+    prisma.approvalWorkflowStep.updateMany.mockResolvedValue({ count: 1 });
+    prisma.$transaction.mockImplementation((async (work: any) => work(prisma)) as never);
+
+    const res = await approve({ approved: true, approverNotes: 'first stage' });
+    expect(res.status).toBe(200);
+    expect(prisma.approvalWorkflowStep.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { id: 'step-1', status: 'PENDING' },
+      data: { status: 'APPROVED', appointmentId: 'appointment-secretary' },
+    });
+    expect(prisma.approvalWorkflowRun.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'workflow-1' }, data: { currentStage: 2 },
+    });
+    expect(prisma.sectionExpenditure.updateMany).not.toHaveBeenCalled();
   });
 
   test('unknown expenditure is 404', async () => {

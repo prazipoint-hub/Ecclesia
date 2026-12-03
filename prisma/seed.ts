@@ -13,7 +13,7 @@ async function main() {
   const family = await prisma.family.findFirst({ where: { churchId: church.id, name: 'Moyo Family' } }) ?? await prisma.family.create({ data: { churchId: church.id, sectionId: section.id, name: 'Moyo Family' } });
   const member = await prisma.member.upsert({ where: { membershipNumber: 'ECC-0001' }, update: { churchId: church.id, sectionId: section.id, familyId: family.id, firstName: 'Admin', lastName: 'Moyo', email: 'admin@ecclesia.local' }, create: { churchId: church.id, sectionId: section.id, familyId: family.id, firstName: 'Admin', lastName: 'Moyo', email: 'admin@ecclesia.local', phone: '+263771000001', membershipNumber: 'ECC-0001', membershipStatus: 'ACTIVE', gender: 'FEMALE' } });
   const passwordHash = await bcrypt.hash('Admin#2026!', 12);
-  await prisma.user.upsert({ where: { email: 'admin@ecclesia.local' }, update: { passwordHash, memberId: member.id, churchId: church.id }, create: { email: 'admin@ecclesia.local', passwordHash, memberId: member.id, churchId: church.id } });
+  const adminUser = await prisma.user.upsert({ where: { email: 'admin@ecclesia.local' }, update: { passwordHash, memberId: member.id, churchId: church.id }, create: { email: 'admin@ecclesia.local', passwordHash, memberId: member.id, churchId: church.id } });
   const account = await prisma.financialAccount.upsert({ where: { churchId: church.id }, update: {}, create: { churchId: church.id, openingBalance: 5000, currentBalance: 5000 } });
   await prisma.fund.upsert({ where: { churchId_name: { churchId: church.id, name: 'General Fund' } }, update: {}, create: { churchId: church.id, accountId: account.id, name: 'General Fund', description: 'General operating fund', balance: 5000 } });
   const permissionNames = [
@@ -25,6 +25,7 @@ async function main() {
     'committee:view', 'committee:create', 'committee:update',
     'finance:view', 'finance:receipt:create', 'finance:expenditure:create', 'finance:expenditure:approve', 'finance:payment:create',
     'section_finance:view', 'section_receipt:create', 'section_expenditure:create', 'section_expenditure:approve', 'section_payment:create',
+    'organization_finance:view', 'organization_finance:receipt:create', 'organization_finance:expenditure:create', 'organization_finance:expenditure:approve', 'organization_finance:payment:create', 'organization_finance:cash_session:manage', 'organization_finance:cash_session:review',
     'circuit_finance:view', 'circuit_receipt:create', 'circuit_expenditure:create', 'circuit_expenditure:approve', 'circuit_payment:create',
     'district_finance:view', 'district_receipt:create', 'district_expenditure:create', 'district_expenditure:approve', 'district_payment:create',
     'report:view:financial', 'report:view:administrative', 'report:view:audit', 'report:view:all_churches', 'report:view:hierarchy',
@@ -42,10 +43,11 @@ async function main() {
     'attendance:analytics:view', 'absence:followup:manage',
     'report:saved:manage_all', 'report:schedule:run',
     'admin:user:manage', 'admin:role:manage', 'admin:settings:manage', 'admin:audit:view', 'admin:retention:manage', 'admin:api:view',
-    'campaign:manage', 'group:view', 'group:manage', 'group:attendance:record', 'document:view', 'document:template:manage', 'document:generate', 'asset:view', 'asset:manage',
-    'committee:meeting:create', 'committee:meeting:manage', 'leadership:term:manage',
+    'campaign:manage', 'group:view', 'group:manage', 'group:attendance:record', 'document:view', 'document:manage', 'document:template:manage', 'document:generate', 'asset:view', 'asset:manage',
+    'committee:meeting:create', 'committee:meeting:manage', 'committee:expenditure:view', 'committee:expenditure:create', 'committee:expenditure:approve', 'leadership:term:manage',
     'notification:broadcast:create', 'notification:broadcast:send', 'notification:template:manage',
     'circuit:register', 'circuit:onboard', 'circuit:view', 'circuit:view:all', 'access:assign', 'access:assign:global', 'access:preview', 'leadership:import', 'leadership:position:view', 'leadership:position:manage', 'leadership:appointment:view', 'leadership:appointment:manage', 'leadership:appointment:approve',
+    'mini_conference:view', 'mini_conference:manage', 'mini_conference:programme:manage', 'section_audit:view', 'section_audit:manage',
     'payment:view:all', 'pledge:view:all', 'recurring:manage',
   ];
   const permissions = await Promise.all(permissionNames.map((name) => prisma.permission.upsert({ where: { name }, update: {}, create: { name } })));
@@ -63,6 +65,23 @@ async function main() {
     where: { churchId: church.id, memberId: member.id, roleId: role.id, endDate: null },
   });
   if (!existingAssignment) await prisma.leadershipAssignment.create({ data: { churchId: church.id, memberId: member.id, roleId: role.id, position: 'System Administrator' } });
+  // Authentication authorises from scoped grants, not from the legacy leadership
+  // table. Keep this deterministic bootstrap grant so a fresh local seed can log
+  // in and actually exercise every demo workspace without manual SQL repairs.
+  await prisma.scopedRoleAssignment.upsert({
+    where: {
+      userId_roleId_scopeType_scopeId_sourceType_sourceId: {
+        userId: adminUser.id,
+        roleId: role.id,
+        scopeType: 'CONFERENCE',
+        scopeId: conference.id,
+        sourceType: 'MANUAL',
+        sourceId: 'demo-bootstrap',
+      },
+    },
+    update: { endsAt: null, revokedAt: null, revokedBy: null, createdBy: adminUser.id },
+    create: { userId: adminUser.id, roleId: role.id, scopeType: 'CONFERENCE', scopeId: conference.id, sourceType: 'MANUAL', sourceId: 'demo-bootstrap', createdBy: adminUser.id },
+  });
   console.log('Seed complete: use admin@ecclesia.local / Admin#2026!');
 }
 

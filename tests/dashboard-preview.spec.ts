@@ -71,6 +71,20 @@ describe('view dashboard as', () => {
     const preview = sign({ permissions: ['finance:view'], preview: { roleId: 'r1', roleName: 'x' } });
     expect((await request(app).get('/api/v2/accounting/deposits').set(preview)).status).toBe(401);
   });
+
+  test('/auth/me exposes the preview role, never the administrator roles or contexts', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'admin', email: 'a@example.com', emailVerified: true, churchId: 'church-1', memberId: 'm-admin',
+      member: { firstName: 'Real', lastName: 'Administrator' },
+      scopedRoles: [{ id: 'admin-role', scopeType: 'CHURCH', scopeId: 'church-1', role: { name: 'Administrator', permissions: [{ permission: { name: 'admin:role:manage' } }] } }],
+    });
+    const preview = sign({ permissions: ['finance:view'], preview: { roleId: 'r1', roleName: 'Treasurer' }, memberId: null });
+    const res = await request(app).get('/api/v1/auth/me').set(preview);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ firstName: 'Previewing', lastName: 'Treasurer', permissions: ['finance:view'], organizationContexts: [], committees: [], sbus: [] });
+    expect(res.body.permissions).not.toContain('admin:role:manage');
+    expect(res.body.defaultContextId).toBeUndefined();
+  });
 });
 
 describe('context verification', () => {
@@ -84,5 +98,33 @@ describe('context verification', () => {
     prisma.scopedRoleAssignment.findMany.mockResolvedValue([]);
     expect((await request(app).post('/api/v2/access/context/verify').set(admin()).send({ type: 'CIRCUIT', id: 'c1' })).status).toBe(403);
     expect((await request(app).post('/api/v2/access/context/verify').set(admin()).send({ type: 'PLANET', id: 'x' })).status).toBe(400);
+  });
+
+  test('recognises an explicit Mini-Conference grant without making it a mandatory hierarchy parent', async () => {
+    prisma.miniConference.findUnique.mockResolvedValue({ districtId: 'd1' });
+    prisma.district.findUnique.mockResolvedValue({ conferenceId: 'conf1' });
+    prisma.scopedRoleAssignment.findMany.mockResolvedValue([{ scopeType: 'MINI_CONFERENCE', scopeId: 'mini1', role: { permissions: [{ permission: { name: 'report:view:hierarchy' } }] } }]);
+    const res = await request(app).post('/api/v2/access/context/verify').set(admin()).send({ type: 'MINI_CONFERENCE', id: 'mini1' });
+    expect(res.status).toBe(200);
+    expect(res.body.permissions).toEqual(['report:view:hierarchy']);
+  });
+});
+
+describe('scoped dashboard blocks', () => {
+  test('a dashboard exposes only blocks granted at its actual Church scope', async () => {
+    prisma.church.findUnique.mockResolvedValue(null);
+    prisma.scopedRoleAssignment.findMany.mockResolvedValue([{
+      scopeType: 'CHURCH', scopeId: 'church-1', role: { permissions: [{ permission: { name: 'finance:view' } }] },
+    }]);
+    prisma.receipt.findMany.mockResolvedValue([]);
+    prisma.expenditure.findMany.mockResolvedValue([]);
+    prisma.expenditure.count.mockResolvedValue(0);
+
+    const res = await request(app).get('/api/v2/reports/dashboards/church').set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body.finance).not.toBeNull();
+    expect(res.body.members).toBeNull();
+    expect(res.body.attendance).toBeNull();
+    expect(res.body.pastoral).toBeNull();
   });
 });

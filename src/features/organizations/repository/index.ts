@@ -13,11 +13,9 @@ export class OrganizationRepository {
 
     if (!org) return null;
 
-    // Authorization: user must be from same church
-    if (org.churchId !== user.churchId && !user.permissions.includes('organization:view:all_churches')) {
-      return null;
-    }
-
+    // The service has already evaluated the exact organisation scope. Do not
+    // reintroduce a flat church/JWT check here: a valid appointment can be
+    // assigned at an organisation outside the user's home church.
     return org;
   }
 
@@ -107,33 +105,16 @@ export class OrganizationRepository {
    * Get organization leadership
    */
   async getOrganizationLeadership(organizationId: string) {
-    return prisma.organizationRoleAssignment.findMany({
+    return prisma.appointment.findMany({
       where: {
-        organizationId,
-        endDate: null,
+        scopeType: 'ORGANIZATION',
+        scopeId: organizationId,
+        status: 'ACTIVE',
+        OR: [{ termEnd: null }, { termEnd: { gt: new Date() } }],
       },
-      include: { member: true },
-      orderBy: { position: 'asc' },
+      include: { member: true, position: true },
+      orderBy: { termStart: 'asc' },
     });
-  }
-
-  /**
-   * Assign organization role
-   */
-  async assignRole(data: Prisma.OrganizationRoleAssignmentUncheckedCreateInput) {
-    // End any existing assignment with this position
-    await prisma.organizationRoleAssignment.updateMany({
-      where: {
-        organizationId: data.organizationId as string,
-        position: data.position as string,
-        endDate: null,
-      },
-      data: {
-        endDate: new Date(),
-      },
-    });
-
-    return prisma.organizationRoleAssignment.create({ data });
   }
 
   /**

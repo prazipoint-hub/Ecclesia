@@ -14,7 +14,7 @@ import { D } from '@/features/accounting/service/money';
 export const HIERARCHY_KINDS = ['MEMBERSHIP', 'INCOME', 'DEPOSITS', 'ATTENDANCE'] as const;
 export const HierarchyReportSchema = z.object({
   kind: z.enum(HIERARCHY_KINDS),
-  scopeType: z.enum(['CONFERENCE', 'DISTRICT', 'CIRCUIT']),
+  scopeType: z.enum(['CONFERENCE', 'DISTRICT', 'CIRCUIT', 'MINI_CONFERENCE']),
   scopeId: z.string().trim().min(1).max(64),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
@@ -51,7 +51,11 @@ export class HierarchyReportService {
     return { kind: input.kind, scope, scopeName: unit.name, churchCount: list.length, truncated, generatedAt: new Date(), rows };
   }
 
-  private async unit(type: 'CONFERENCE' | 'DISTRICT' | 'CIRCUIT', id: string) {
+  private async unit(type: 'CONFERENCE' | 'DISTRICT' | 'CIRCUIT' | 'MINI_CONFERENCE', id: string) {
+    if (type === 'MINI_CONFERENCE') {
+      const u = await prisma.miniConference.findUnique({ where: { id }, select: { name: true, circuits: { select: { circuitId: true } } } });
+      return u && { name: u.name, where: { circuitId: { in: u.circuits.map((c) => c.circuitId) } } };
+    }
     if (type === 'CIRCUIT') {
       const u = await prisma.circuit.findUnique({ where: { id }, select: { name: true } });
       return u && { name: u.name, where: { circuitId: id } };

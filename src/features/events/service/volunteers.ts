@@ -10,7 +10,8 @@ const FINAL = ['COMPLETED', 'NO_SHOW', 'CANCELLED'];
 
 export class VolunteerService {
   async list(user: AuthorizedUser, query: VolunteerListQuery) {
-    require(user, 'volunteer:schedule:view');
+    if (query.eventId) await eventInChurch(user, query.eventId, 'volunteer:schedule:view');
+    else await require(user, 'volunteer:schedule:view');
     const { eventId, memberId, status, from, to, skip, take } = query;
     return repository.listVolunteers(
       {
@@ -28,8 +29,7 @@ export class VolunteerService {
   }
 
   async assign(user: AuthorizedUser, input: CreateVolunteerInput) {
-    require(user, 'volunteer:schedule:manage');
-    const event = await eventInChurch(user, input.eventId);
+    const event = await eventInChurch(user, input.eventId, 'volunteer:schedule:manage');
     if (event.status === 'CANCELLED' || event.status === 'COMPLETED') throw new ConflictError('Volunteers cannot be scheduled for a cancelled or finished event');
     const member = await repository.findMember(user.churchId, input.memberId);
     if (!member || member.archivedAt) throw new NotFoundError('Member');
@@ -49,9 +49,9 @@ export class VolunteerService {
   }
 
   async update(user: AuthorizedUser, id: string, input: UpdateVolunteerInput) {
-    require(user, 'volunteer:schedule:manage');
     const schedule = await repository.findVolunteer(user.churchId, id);
     if (!schedule) throw new NotFoundError('Volunteer assignment');
+    await eventInChurch(user, schedule.eventId, 'volunteer:schedule:manage');
     if (FINAL.includes(schedule.status)) throw new ConflictError(`A ${schedule.status.toLowerCase().replace('_', ' ')} assignment can no longer be changed`);
     if ((input.status === 'COMPLETED' || input.status === 'NO_SHOW') && schedule.event.startDateTime.getTime() > Date.now()) {
       throw new ValidationError('An assignment cannot be marked completed or no-show before the event starts');

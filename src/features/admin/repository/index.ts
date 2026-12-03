@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/database';
 
-const activeNow = (now: Date) => ({ startDate: { lte: now }, OR: [{ endDate: null }, { endDate: { gt: now } }] });
+const activeNow = (now: Date) => ({ termStart: { lte: now }, OR: [{ termEnd: null }, { termEnd: { gt: now } }], status: 'ACTIVE' });
 const memberSelect = { id: true, firstName: true, lastName: true, membershipNumber: true } as const;
 
 export class AdminRepository {
@@ -38,9 +38,9 @@ export class AdminRepository {
     return prisma.role.delete({ where: { id } });
   }
   activeAssignmentsForRole(churchId: string, roleId: string, now: Date) {
-    return prisma.leadershipAssignment.findMany({
-      where: { churchId, roleId, ...activeNow(now) },
-      select: { id: true, position: true, startDate: true, member: { select: memberSelect } },
+    return prisma.appointment.findMany({
+      where: { churchId, ...activeNow(now), position: { mappedRoleId: roleId } },
+      select: { id: true, termStart: true, position: { select: { name: true } }, member: { select: memberSelect } },
       take: 200,
     });
   }
@@ -51,16 +51,11 @@ export class AdminRepository {
   // ---- last-administrator guard
   /** Members who would still hold the user-admin permission through an active role, ignoring the given role or assignment. */
   adminMemberIds(churchId: string, now: Date, exclude: { roleId?: string; assignmentId?: string }) {
-    return prisma.leadershipAssignment.findMany({
-      where: {
-        churchId,
-        ...activeNow(now),
-        role: { permissions: { some: { permission: { name: 'admin:user:manage' } } } },
-        ...(exclude.roleId ? { roleId: { not: exclude.roleId } } : {}),
-        ...(exclude.assignmentId ? { id: { not: exclude.assignmentId } } : {}),
-      },
-      select: { memberId: true },
-    });
+    return prisma.role.findMany({ where: { churchId, permissions: { some: { permission: { name: 'admin:user:manage' } } } }, select: { id: true } })
+      .then((roles) => roles.length === 0 ? [] : prisma.appointment.findMany({
+        where: { churchId, ...activeNow(now), ...(exclude.assignmentId ? { id: { not: exclude.assignmentId } } : {}), position: { mappedRoleId: { in: roles.map((r) => r.id), ...(exclude.roleId ? { not: exclude.roleId } : {}) } } },
+        select: { memberId: true },
+      }));
   }
   countEnabledUsers(churchId: string, memberIds: string[], excludeUserId?: string) {
     return prisma.user.count({ where: { churchId, memberId: { in: memberIds }, disabledAt: null, ...(excludeUserId ? { id: { not: excludeUserId } } : {}) } });
@@ -98,7 +93,7 @@ export class AdminRepository {
       member: {
         select: {
           firstName: true, lastName: true, membershipNumber: true,
-          leadershipAssignments: { where: activeNow(now), select: { id: true, position: true, startDate: true, role: { select: { id: true, name: true } } } },
+          appointments: { where: activeNow(now), select: { id: true, termStart: true, position: { select: { name: true, mappedRoleId: true } } } },
         },
       },
     } satisfies Prisma.UserSelect;
@@ -119,16 +114,30 @@ export class AdminRepository {
     return prisma.session.deleteMany({ where: { userId: { in: userIds } } });
   }
   findAssignment(churchId: string, id: string) {
-    return prisma.leadershipAssignment.findFirst({ where: { id, churchId }, include: { role: { include: { permissions: { include: { permission: true } } } } } });
+    return prisma.appointment.findFirst({ where: { id, churchId }, include: { position: true } });
   }
   hasActiveAssignment(churchId: string, memberId: string, roleId: string, now: Date) {
-    return prisma.leadershipAssignment.findFirst({ where: { churchId, memberId, roleId, ...activeNow(now) }, select: { id: true } });
+    return prisma.appointment.findFirst({ where: { churchId, memberId, ...activeNow(now), position: { mappedRoleId: roleId } }, select: { id: true } });
   }
-  createAssignment(data: Prisma.LeadershipAssignmentUncheckedCreateInput) {
-    return prisma.leadershipAssignment.create({ data, include: { role: { select: { id: true, name: true } } } });
+  async createAssignment(data: { churchId: string; memberId: string; roleId: string; position: string | null; createdBy: string }) {
+    // Reuse a configured mapped position.  The fallback is a configuration record,
+    // not a hard-coded UI role, and is stable/idempotent per church and role.
+    let position = await prisma.positionDefinition.findFirst({ where: { churchId: data.churchId, mappedRoleId: data.roleId, active: true }, orderBy: { createdAt: 'asc' } });
+    if (!position) {
+      position = await prisma.positionDefinition.upsert({
+        where: { churchId_code: { churchId: data.churchId, code: `ADMIN_ROLE_${data.roleId}` } },
+        update: { mappedRoleId: data.roleId, active: true },
+        create: { churchId: data.churchId, code: `ADMIN_ROLE_${data.roleId}`, name: data.position ?? 'Administrative role', groupName: 'Administration', scopeKind: 'CHURCH', allowMultiple: true, mappedRoleId: data.roleId },
+      });
+    }
+    return prisma.appointment.create({ data: { churchId: data.churchId, memberId: data.memberId, positionId: position.id, scopeType: 'CHURCH', scopeId: data.churchId, termStart: new Date(), status: 'ACTIVE', createdBy: data.createdBy, approvedBy: data.createdBy, approvedAt: new Date() }, include: { position: { select: { name: true, mappedRoleId: true } } } });
   }
   endAssignment(id: string, now: Date) {
-    return prisma.leadershipAssignment.updateMany({ where: { id, OR: [{ endDate: null }, { endDate: { gt: now } }] }, data: { endDate: now } });
+    return prisma.$transaction(async (tx) => {
+      const ended = await tx.appointment.updateMany({ where: { id, status: 'ACTIVE', OR: [{ termEnd: null }, { termEnd: { gt: now } }] }, data: { status: 'ENDED', termEnd: now } });
+      if (ended.count) await tx.scopedRoleAssignment.updateMany({ where: { sourceType: 'APPOINTMENT', sourceId: id, revokedAt: null }, data: { endsAt: now } });
+      return ended;
+    });
   }
 
   // ---- settings

@@ -49,7 +49,7 @@ export const HierarchyDashboardPage = () => {
             <Tile name="Active members" value={query.data.totals.activeMembers} />
             <Tile name="Attendance, last 30 days" value={query.data.totals.attendanceLast30Days} />
           </div>
-          <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+          <div className="data-table-shell data-table-scroll">
             <table className="min-w-full divide-y divide-gray-200">
               <thead><tr>{header('name', 'Church')}{header('activeMembers', 'Active members')}{header('eventsLast30Days', 'Events (30d)')}{header('attendanceLast30Days', 'Attendance (30d)')}</tr></thead>
               <tbody className="divide-y divide-gray-100">

@@ -82,7 +82,23 @@ export class MyAccountService {
 
   async getProfile(user: AuthorizedUser) {
     const member = await repository.findProfile(this.requireMemberId(user));
-    if (!member) throw new NotFoundError('Member profile');
+    // A member id is always resolved from the authenticated account, never the request,
+    // but fail closed if a stale/bad account link crosses a church boundary.
+    if (!member || member.churchId !== user.churchId) throw new NotFoundError('Member profile');
+    const [baptisms, confirmations] = await Promise.all([
+      prisma.baptismRecord.findMany({
+        where: { churchId: user.churchId, memberId: member.id },
+        select: { status: true, baptismDate: true, location: true, recordedAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+      prisma.confirmationRecord.findMany({
+        where: { churchId: user.churchId, memberId: member.id },
+        select: { status: true, confirmationDate: true, location: true, recordedAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+    ]);
     return {
       id: member.id,
       membershipNumber: member.membershipNumber,
@@ -102,13 +118,38 @@ export class MyAccountService {
       church: member.church,
       section: member.section,
       family: member.family,
+      nextOfKin: member.nextOfKin ?? null,
+      // Next of kin is the church's recorded emergency contact. Keep the explicit
+      // alias so clients do not have to duplicate a sensitive contact record.
+      emergencyContact: member.nextOfKin ?? null,
+      hasProfilePhoto: !!member.photo,
+      organizationMemberships: (member.organizationMemberships ?? []).map((membership) => ({
+        ...membership.organization,
+        status: membership.membershipStatus,
+        joinedAt: membership.joinedAt,
+        endedAt: membership.endedAt,
+      })),
+      ministryParticipation: (member.appointments ?? []).map((appointment) => ({
+        id: appointment.id,
+        position: appointment.position,
+        scopeType: appointment.scopeType,
+        scopeId: appointment.scopeId,
+        sectionId: appointment.sectionId,
+        committeeId: appointment.committeeId,
+        department: appointment.department,
+        termStart: appointment.termStart,
+        termEnd: appointment.termEnd,
+        status: appointment.status,
+      })),
+      baptismDetails: baptisms ?? [],
+      confirmationDetails: confirmations ?? [],
     };
   }
 
   async updateProfile(user: AuthorizedUser, input: UpdateOwnProfileInput) {
     const memberId = this.requireMemberId(user);
     const before = await repository.findProfile(memberId);
-    if (!before) throw new NotFoundError('Member profile');
+    if (!before || before.churchId !== user.churchId) throw new NotFoundError('Member profile');
 
     const changes: Prisma.MemberUpdateInput = {};
     const previous: Record<string, unknown> = {};
@@ -159,7 +200,7 @@ export class MyAccountService {
   async getFamily(user: AuthorizedUser) {
     const memberId = this.requireMemberId(user);
     const member = await repository.findProfile(memberId);
-    if (!member) throw new NotFoundError('Member profile');
+    if (!member || member.churchId !== user.churchId) throw new NotFoundError('Member profile');
 
     const [relationships, dependents, household] = await repository.findFamilyContext(memberId, member.familyId);
 

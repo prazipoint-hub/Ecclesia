@@ -9,6 +9,7 @@ import { activeAssignments, resolvePermissionNames, type RoleAssignment } from '
 import { acceptTwoFactorCode } from '@/features/auth/service/twoFactor';
 import { sendVerificationEmail } from '@/features/auth/service/verification';
 import { auditAuthEvent } from '@/features/auth/service/audit';
+import { legacyLeadershipMigrationService } from '@/features/leadership/service/legacyMigration';
 const accessTokenExpiry = (process.env.ACCESS_TOKEN_EXPIRY || process.env.JWT_EXPIRY || '15m') as SignOptions['expiresIn'];
 const refreshTokenExpiry = process.env.REFRESH_TOKEN_EXPIRY || '7d';
 const refreshTokenTtlMs = (() => {
@@ -38,8 +39,8 @@ type AuthUser = {
   member: {
     firstName: string;
     lastName: string;
-    leadershipAssignments: RoleAssignment[];
   } | null;
+  scopedRoles: Array<RoleAssignment & { scopeType: string; scopeId: string }>;
 };
 
 export type AuthResponse = {
@@ -77,13 +78,13 @@ export type AccessTokenClaims = {
 };
 
 const clientUser = (user: AuthUser) => {
-  const assignments = user.member?.leadershipAssignments ?? [];
-  const contexts = activeAssignments(assignments).map((assignment) => ({
+  const assignments = user.scopedRoles ?? [];
+  const contexts = assignments.map((assignment) => ({
     roleId: assignment.id,
     role: assignment.role.name,
-    organizationId: assignment.sectionId ?? user.churchId ?? '',
-    organizationName: assignment.sectionId ? 'Section workspace' : 'Church workspace',
-    organizationLevel: assignment.sectionId ? ('SECTION' as const) : ('CIRCUIT' as const),
+    organizationId: assignment.scopeId,
+    organizationName: assignment.scopeType === 'SECTION' ? 'Section workspace' : 'Church workspace',
+    organizationLevel: assignment.scopeType === 'SECTION' ? ('SECTION' as const) : ('CIRCUIT' as const),
   }));
 
   return {
@@ -106,17 +107,8 @@ async function getAuthUser(userId: string): Promise<AuthUser | null> {
   return prisma.user.findUnique({
     where: { id: userId },
     include: {
-      member: {
-        include: {
-          leadershipAssignments: {
-            where: {
-              startDate: { lte: now },
-              OR: [{ endDate: null }, { endDate: { gt: now } }],
-            },
-            include: { role: { include: { permissions: { include: { permission: true } } } } },
-          },
-        },
-      },
+      member: true,
+      scopedRoles: { where: { revokedAt: null, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] }, include: { role: { include: { permissions: { include: { permission: true } } } } } },
     },
   });
 }
@@ -172,7 +164,10 @@ async function issueSession(user: AuthUser, context: SessionContext = {}): Promi
 }
 
 export async function startSessionForUser(userId: string, context: SessionContext = {}): Promise<AuthResponse> {
-  const user = await getAuthUser(userId);
+  let user = await getAuthUser(userId);
+  if (!user) throw new Error('User not found');
+  if (user.churchId) await legacyLeadershipMigrationService.migrateChurch(user.churchId);
+  user = await getAuthUser(userId);
   if (!user) throw new Error('User not found');
   return issueSession(user, context);
 }
@@ -193,7 +188,9 @@ export async function login(
       throw new AppError(401, 'Invalid two-factor code', 'INVALID_TWO_FACTOR_CODE');
     }
   }
-  return issueSession(user, context);
+  if (user.churchId) await legacyLeadershipMigrationService.migrateChurch(user.churchId);
+  const refreshed = await getAuthUserByEmail(email);
+  return issueSession(refreshed ?? user, context);
 }
 
 async function getAuthUserByEmail(
@@ -210,17 +207,8 @@ async function getAuthUserByEmail(
     where: { email },
     include: {
       twoFactorSecret: true,
-      member: {
-        include: {
-          leadershipAssignments: {
-            where: {
-              startDate: { lte: now },
-              OR: [{ endDate: null }, { endDate: { gt: now } }],
-            },
-            include: { role: { include: { permissions: { include: { permission: true } } } } },
-          },
-        },
-      },
+      member: true,
+      scopedRoles: { where: { revokedAt: null, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] }, include: { role: { include: { permissions: { include: { permission: true } } } } } },
     },
   });
 }

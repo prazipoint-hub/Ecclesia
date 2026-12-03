@@ -30,9 +30,11 @@ export const CreateChurchExpenditureSchema = z.object({
   churchId: z.string().min(1),
   fundId: z.string().min(1),
   amount: money,
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'use a 3-letter currency code').default('USD'),
   purpose: z.string().min(1),
   category: z.string().min(1),
   description: z.string().optional(),
+  attachments: z.array(z.object({ name: z.string().trim().min(1).max(180), type: z.string().trim().max(100), dataUrl: z.string().max(450_000) }).strict()).max(3).optional(),
 });
 
 export const ApproveChurchExpenditureSchema = z.object({

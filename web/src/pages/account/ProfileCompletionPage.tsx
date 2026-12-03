@@ -7,6 +7,7 @@ import { ErrorBlock, LoadingBlock, PageHeader, card, formatDate, primaryBtn, tit
 import { apiClient } from '@/utils/api';
 import { Dependants, ExtraFields, PhotoControl } from '@/components/profile/ProfileExtras';
 import type { ProfileChange, ProfileCompletion } from '@/types/treasury';
+import { Link } from 'react-router-dom';
 
 const KEY = ['me', 'profile-completion'] as const;
 const CHANGES = ['me', 'profile-completion', 'changes'] as const;
@@ -45,6 +46,12 @@ export const ProfileCompletionPage = () => {
             <section className={card} aria-label="Photo"><h2 className="mb-3 text-lg font-medium text-gray-900">Photo</h2><PhotoControl /></section>
             <ExtraFields />
             <Dependants />
+
+            <section className={card}>
+              <h2 className="mb-1 text-lg font-medium text-gray-900">Spouse and household</h2>
+              <p className="text-sm text-gray-600">Spouse relationships are kept in the church family record so both people are linked to the same persisted member records.</p>
+              <Link className={`${primaryBtn} mt-3 inline-flex`} to="/my-account/family">View spouse and household</Link>
+            </section>
 
             <section className={card}>
               <h2 className="mb-1 text-lg font-medium text-gray-900">Next of kin</h2>

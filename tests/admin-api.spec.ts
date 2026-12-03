@@ -32,7 +32,7 @@ const role = (over: Record<string, unknown> = {}, perms: string[] = ['finance:vi
 });
 const userRec = (over: Record<string, unknown> = {}) => ({
   id: 'u2', email: 'u2@example.com', emailVerified: true, memberId: 'member-2', createdAt: new Date(), disabledAt: null, disabledReason: null,
-  twoFactorSecret: null, sessions: [], member: { firstName: 'A', lastName: 'B', membershipNumber: 'M1', leadershipAssignments: [] }, ...over,
+  twoFactorSecret: null, sessions: [], member: { firstName: 'A', lastName: 'B', membershipNumber: 'M1', appointments: [] }, ...over,
 });
 
 beforeEach(() => {
@@ -114,7 +114,7 @@ describe('roles', () => {
   test('removing permissions signs holders out', async () => {
     prisma.role.findFirst.mockResolvedValue(role({}, ['finance:view']));
     prisma.permission.findMany.mockResolvedValue([]);
-    prisma.leadershipAssignment.findMany.mockResolvedValue([{ id: 'a1', member: { id: 'member-2' } }]);
+    prisma.appointment.findMany.mockResolvedValue([{ id: 'a1', member: { id: 'member-2' }, position: { name: 'Treasurer' }, termStart: new Date() }]);
     prisma.user.findMany.mockResolvedValue([{ id: 'u2' }]);
     prisma.session.deleteMany.mockResolvedValue({ count: 1 });
     const res = await request(app).put(`${base}/roles/r1/permissions`).set(admin()).send({ permissions: [] });
@@ -126,7 +126,7 @@ describe('roles', () => {
   test('granting only (nothing removed) does not sign anyone out', async () => {
     prisma.role.findFirst.mockResolvedValue(role({}, []));
     prisma.permission.findMany.mockResolvedValue([{ id: 'p1', name: 'finance:view' }]);
-    prisma.leadershipAssignment.findMany.mockResolvedValue([]);
+    prisma.appointment.findMany.mockResolvedValue([]);
     const res = await request(app).put(`${base}/roles/r1/permissions`).set(admin()).send({ permissions: ['finance:view'] });
     expect(res.status).toBe(200);
     expect(prisma.session.deleteMany).not.toHaveBeenCalled();
@@ -183,7 +183,8 @@ describe('users', () => {
 
   test('cannot switch off the last administrator', async () => {
     prisma.user.findFirst.mockResolvedValue(userRec());
-    prisma.leadershipAssignment.findMany.mockResolvedValue([{ memberId: 'member-2' }]);
+    prisma.role.findMany.mockResolvedValue([{ id: 'r1' }]);
+    prisma.appointment.findMany.mockResolvedValue([{ memberId: 'member-2' }]);
     prisma.user.count.mockResolvedValue(0);
     const res = await request(app).post(`${base}/users/u2/disable`).set(admin()).send({ reason: 'left the church' });
     expect(res.status).toBe(409);
@@ -192,7 +193,8 @@ describe('users', () => {
 
   test('disables atomically and deletes sessions', async () => {
     prisma.user.findFirst.mockResolvedValue(userRec());
-    prisma.leadershipAssignment.findMany.mockResolvedValue([{ memberId: 'member-1' }]);
+    prisma.role.findMany.mockResolvedValue([{ id: 'r1' }]);
+    prisma.appointment.findMany.mockResolvedValue([{ memberId: 'member-1' }]);
     prisma.user.count.mockResolvedValue(1);
     prisma.user.updateMany.mockResolvedValue({ count: 1 });
     prisma.session.deleteMany.mockResolvedValue({ count: 2 });
@@ -205,7 +207,8 @@ describe('users', () => {
 
   test('losing the claim race is a conflict and keeps sessions', async () => {
     prisma.user.findFirst.mockResolvedValue(userRec());
-    prisma.leadershipAssignment.findMany.mockResolvedValue([{ memberId: 'member-1' }]);
+    prisma.role.findMany.mockResolvedValue([{ id: 'r1' }]);
+    prisma.appointment.findMany.mockResolvedValue([{ memberId: 'member-1' }]);
     prisma.user.count.mockResolvedValue(1);
     prisma.user.updateMany.mockResolvedValue({ count: 0 });
     const res = await request(app).post(`${base}/users/u2/disable`).set(admin()).send({ reason: 'left the church' });
@@ -244,12 +247,18 @@ describe('users', () => {
   test('assigning a duplicate active role is a conflict; a good one is created', async () => {
     prisma.user.findFirst.mockResolvedValue(userRec());
     prisma.role.findFirst.mockResolvedValue(role());
-    prisma.leadershipAssignment.findFirst.mockResolvedValue({ id: 'a0' });
+    prisma.appointment.findFirst.mockResolvedValue({ id: 'a0' });
     expect((await request(app).post(`${base}/users/u2/roles`).set(admin()).send({ roleId: 'r1' })).status).toBe(409);
-    prisma.leadershipAssignment.findFirst.mockResolvedValue(null);
-    prisma.leadershipAssignment.create.mockResolvedValue({ id: 'a1' });
+    prisma.appointment.findFirst.mockResolvedValue(null);
+    prisma.positionDefinition.findFirst.mockResolvedValue({ id: 'position-1' });
+    prisma.appointment.create.mockResolvedValue({ id: 'a1', position: { name: 'Treasurer', mappedRoleId: 'r1' } });
+    prisma.user.findUnique.mockResolvedValue({ id: 'u2', disabledAt: null });
+    prisma.appointment.findMany.mockResolvedValue([{ id: 'a1', termStart: new Date(), termEnd: null, scopeType: 'CHURCH', scopeId: 'church-1', createdBy: 'user-1', position: { mappedRoleId: 'r1' } }]);
+    prisma.scopedRoleAssignment.findFirst.mockResolvedValue(null);
+    prisma.scopedRoleAssignment.create.mockResolvedValue({ id: 'grant-1' });
     expect((await request(app).post(`${base}/users/u2/roles`).set(admin()).send({ roleId: 'r1' })).status).toBe(201);
-    expect(prisma.leadershipAssignment.create.mock.calls[0][0].data).toMatchObject({ churchId: 'church-1', memberId: 'member-2', roleId: 'r1' });
+    expect(prisma.appointment.create.mock.calls[0][0].data).toMatchObject({ churchId: 'church-1', memberId: 'member-2', positionId: 'position-1', scopeType: 'CHURCH' });
+    expect(prisma.leadershipAssignment.create).not.toHaveBeenCalled();
   });
 
   test('account without a member cannot hold a role', async () => {
@@ -259,8 +268,9 @@ describe('users', () => {
 
   test('ending a role signs the person out', async () => {
     prisma.user.findFirst.mockResolvedValue(userRec());
-    prisma.leadershipAssignment.findFirst.mockResolvedValue({ id: 'a1', memberId: 'member-2', role: { name: 'T', permissions: [{ permission: { name: 'finance:view' } }] } });
-    prisma.leadershipAssignment.updateMany.mockResolvedValue({ count: 1 });
+    prisma.appointment.findFirst.mockResolvedValue({ id: 'a1', memberId: 'member-2', position: { name: 'T', mappedRoleId: 'r1' } });
+    prisma.role.findFirst.mockResolvedValue(role());
+    prisma.appointment.updateMany.mockResolvedValue({ count: 1 });
     prisma.session.deleteMany.mockResolvedValue({ count: 1 });
     expect((await request(app).delete(`${base}/users/u2/roles/a1`).set(admin())).status).toBe(200);
     expect(prisma.session.deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['u2'] } } });
@@ -268,16 +278,18 @@ describe('users', () => {
 
   test('assignment belonging to someone else is not found', async () => {
     prisma.user.findFirst.mockResolvedValue(userRec());
-    prisma.leadershipAssignment.findFirst.mockResolvedValue({ id: 'a1', memberId: 'member-9', role: { name: 'T', permissions: [] } });
+    prisma.appointment.findFirst.mockResolvedValue({ id: 'a1', memberId: 'member-9', position: { name: 'T', mappedRoleId: 'r1' } });
     expect((await request(app).delete(`${base}/users/u2/roles/a1`).set(admin())).status).toBe(404);
   });
 
   test('cannot end the last user-admin assignment', async () => {
     prisma.user.findFirst.mockResolvedValue(userRec());
-    prisma.leadershipAssignment.findFirst.mockResolvedValue({ id: 'a1', memberId: 'member-2', role: { name: 'Admin', permissions: [{ permission: { name: 'admin:user:manage' } }] } });
-    prisma.leadershipAssignment.findMany.mockResolvedValue([]);
+    prisma.appointment.findFirst.mockResolvedValue({ id: 'a1', memberId: 'member-2', position: { name: 'Admin', mappedRoleId: 'r1' } });
+    prisma.role.findFirst.mockResolvedValue(role({}, ['admin:user:manage']));
+    prisma.role.findMany.mockResolvedValue([{ id: 'r1' }]);
+    prisma.appointment.findMany.mockResolvedValue([]);
     expect((await request(app).delete(`${base}/users/u2/roles/a1`).set(admin())).status).toBe(409);
-    expect(prisma.leadershipAssignment.updateMany).not.toHaveBeenCalled();
+    expect(prisma.appointment.updateMany).not.toHaveBeenCalled();
   });
 
   test('revoke sessions', async () => {

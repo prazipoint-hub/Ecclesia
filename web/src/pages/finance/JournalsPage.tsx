@@ -58,7 +58,7 @@ export const JournalsPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Journal entries" subtitle="Every change to the ledger, posted or pending." action={has('finance:journal:create') && <Link to="/finance/journals/new" className={primaryBtn}>New entry</Link>} />
         <FinanceNav />
         {!has('finance:view') ? <NoAccess permission="finance:view" /> : (

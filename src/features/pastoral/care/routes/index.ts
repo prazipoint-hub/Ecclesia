@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { authenticate } from '@/middleware/auth';
-import { authorize } from '@/middleware/authorization';
+import { authorizeOrScoped } from '@/middleware/authorization';
 import { pastoralCareController as c } from '../controller';
 
 const router = Router();
@@ -9,41 +9,41 @@ router.use(authenticate, (_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-router.get('/dashboard', authorize('pastoral:dashboard:view'), c.dashboard);
-router.get('/members/:memberId/care-profile', authorize('pastoral:case:view'), c.careProfile);
+router.get('/dashboard', authorizeOrScoped('pastoral:dashboard:view'), c.dashboard);
+router.get('/members/:memberId/care-profile', authorizeOrScoped('pastoral:case:view'), c.careProfile);
 
-router.get('/visits', authorize('pastoral:visit:view'), c.listVisits);
-router.post('/visits', authorize('pastoral:visit:create'), c.createVisit);
-router.get('/visits/:id', authorize('pastoral:visit:view'), c.getVisit);
-router.put('/visits/:id', authorize('pastoral:visit:update'), c.updateVisit);
+router.get('/visits', authorizeOrScoped('pastoral:visit:view'), c.listVisits);
+router.post('/visits', authorizeOrScoped('pastoral:visit:create'), c.createVisit);
+router.get('/visits/:id', authorizeOrScoped('pastoral:visit:view'), c.getVisit);
+router.put('/visits/:id', authorizeOrScoped('pastoral:visit:update'), c.updateVisit);
 
-router.get('/counseling', authorize('pastoral:counseling:view'), c.listCounseling);
-router.post('/counseling', authorize('pastoral:counseling:create'), c.createCounseling);
-router.get('/counseling/:id', authorize('pastoral:counseling:view'), c.getCounseling);
-router.put('/counseling/:id', authorize('pastoral:counseling:update'), c.updateCounseling);
+router.get('/counseling', authorizeOrScoped('pastoral:counseling:view'), c.listCounseling);
+router.post('/counseling', authorizeOrScoped('pastoral:counseling:create'), c.createCounseling);
+router.get('/counseling/:id', authorizeOrScoped('pastoral:counseling:view'), c.getCounseling);
+router.put('/counseling/:id', authorizeOrScoped('pastoral:counseling:update'), c.updateCounseling);
 
 // Any signed-in member can ask for prayer and see their own requests and the church-wide wall.
 router.post('/prayer', c.submitPrayer);
 router.get('/prayer/mine', c.myPrayer);
 router.get('/prayer/wall', c.prayerWall);
-router.get('/prayer', authorize('pastoral:prayer:view'), c.listPrayer);
+router.get('/prayer', authorizeOrScoped('pastoral:prayer:view'), c.listPrayer);
 router.get('/prayer/:id', c.getPrayer); // owner, or prayer:view (checked in the service)
-router.put('/prayer/:id/status', authorize('pastoral:prayer:manage'), c.updatePrayerStatus);
+router.put('/prayer/:id/status', authorizeOrScoped('pastoral:prayer:manage'), c.updatePrayerStatus);
 
-router.get('/referrals', authorize('pastoral:referral:view'), c.listReferrals);
-router.post('/referrals', authorize('pastoral:referral:create'), c.createReferral);
-router.get('/referrals/:id', authorize('pastoral:referral:view'), c.getReferral);
-router.put('/referrals/:id', authorize('pastoral:referral:update'), c.updateReferral);
+router.get('/referrals', authorizeOrScoped('pastoral:referral:view'), c.listReferrals);
+router.post('/referrals', authorizeOrScoped('pastoral:referral:create'), c.createReferral);
+router.get('/referrals/:id', authorizeOrScoped('pastoral:referral:view'), c.getReferral);
+router.put('/referrals/:id', authorizeOrScoped('pastoral:referral:update'), c.updateReferral);
 
-router.get('/followups', authorize('pastoral:followup:view'), c.listFollowUps);
-router.post('/followups', authorize('pastoral:followup:manage'), c.createFollowUp);
-router.post('/followups/:id/complete', authorize('pastoral:followup:manage'), c.completeFollowUp);
-router.post('/followups/:id/cancel', authorize('pastoral:followup:manage'), c.cancelFollowUp);
+router.get('/followups', authorizeOrScoped('pastoral:followup:view'), c.listFollowUps);
+router.post('/followups', authorizeOrScoped('pastoral:followup:manage'), c.createFollowUp);
+router.post('/followups/:id/complete', authorizeOrScoped('pastoral:followup:manage'), c.completeFollowUp);
+router.post('/followups/:id/cancel', authorizeOrScoped('pastoral:followup:manage'), c.cancelFollowUp);
 
-router.get('/assessments', authorize('pastoral:assessment:view'), c.listAssessments);
-router.post('/assessments', authorize('pastoral:assessment:update'), c.createAssessment);
+router.get('/assessments', authorizeOrScoped('pastoral:assessment:view'), c.listAssessments);
+router.post('/assessments', authorizeOrScoped('pastoral:assessment:update'), c.createAssessment);
 
-const sacrament = authorize('pastoral:sacrament:manage');
+const sacrament = authorizeOrScoped('pastoral:sacrament:manage');
 router.get('/sacraments/baptisms', sacrament, c.listBaptisms);
 router.post('/sacraments/baptisms', sacrament, c.createBaptism);
 router.put('/sacraments/baptisms/:id', sacrament, c.advanceBaptism);

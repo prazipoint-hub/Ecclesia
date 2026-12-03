@@ -1,11 +1,13 @@
 import { AuthorizedUser } from '@/types';
 import { hierarchyRepository } from '../repository';
+import { assertAt } from '@/features/access/service/scope';
 
 export class HierarchyService {
   async getWorkspace(churchId: string, user: AuthorizedUser) {
-    if (churchId !== user.churchId && !user.permissions.includes('hierarchy:view:all_churches')) {
-      throw new Error('Unauthorized: cannot view another church workspace');
-    }
+    // A normal token may load only its own workspace. Crossing that boundary
+    // requires an active grant at the actual target Church (or an ancestor),
+    // never a flat cross-church claim.
+    if (churchId !== user.churchId) await assertAt(user, 'hierarchy:view:all_churches', { type: 'CHURCH', id: churchId });
 
     const church = await hierarchyRepository.findChurchWorkspace(churchId);
     if (!church) throw new Error('Church not found');

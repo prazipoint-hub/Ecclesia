@@ -133,13 +133,13 @@ describe('deposits', () => {
       { status: 'PENDING', currency: 'USD', amount: D(50) },
     ]);
     prisma.fund.findMany.mockResolvedValue([{ id: 'f1', name: 'General', description: null, isActive: true, isRestricted: false }]);
-    prisma.receipt.groupBy.mockResolvedValue([{ fundId: 'f1', _sum: { amount: D(500) } }]);
-    prisma.expenditure.groupBy.mockResolvedValue([{ fundId: 'f1', _sum: { amount: D(120) } }]);
+    prisma.receipt.groupBy.mockResolvedValue([{ fundId: 'f1', currency: 'USD', _sum: { amount: D(500) } }]);
+    prisma.expenditure.groupBy.mockResolvedValue([{ fundId: 'f1', currency: 'USD', _sum: { amount: D(120) } }]);
     const res = await request(app).get(`${base}/treasurer/overview`).set(as('u-t', 'finance:view'));
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       approvedCash: { USD: '400.00', ZWG: '30.00' }, approvedSessions: 2, pendingCash: { USD: '75.00' }, pendingSessions: 1,
-      funds: [{ id: 'f1', balance: 380 }], depositsVerified: { USD: '250.00' }, depositsAwaitingVerification: { USD: '50.00' }, undepositedCash: { USD: '100.00', ZWG: '30.00' },
+      funds: [{ id: 'f1', byCurrency: [{ currency: 'USD', totalReceived: 500, totalSpent: 120, balance: 380 }] }], depositsVerified: { USD: '250.00' }, depositsAwaitingVerification: { USD: '50.00' }, undepositedCash: { USD: '100.00', ZWG: '30.00' },
     });
   });
 

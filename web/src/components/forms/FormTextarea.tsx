@@ -12,7 +12,7 @@ export const FormTextarea = ({ label, error, id, className, rows = 4, ...props }
   const fieldId = id ?? generatedId;
   return (
     <div className={className}>
-      <label htmlFor={fieldId} className="mb-1 block text-sm font-medium text-gray-700">
+      <label htmlFor={fieldId} className="mb-1.5 block text-xs font-semibold text-gray-700">
         {label}
       </label>
       <textarea
@@ -20,7 +20,7 @@ export const FormTextarea = ({ label, error, id, className, rows = 4, ...props }
         rows={rows}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${fieldId}-error` : undefined}
-        className={inputClassName(Boolean(error))}
+        className={`${inputClassName(Boolean(error))} h-auto min-h-28 resize-y`}
         {...props}
       />
       {error && (

@@ -115,11 +115,44 @@ describe('access control', () => {
 describe('profile', () => {
   test('returns the profile without credentials or internal fields', async () => {
     prisma.member.findUnique.mockResolvedValue(profileRow);
+    prisma.baptismRecord.findMany.mockResolvedValue([]);
+    prisma.confirmationRecord.findMany.mockResolvedValue([]);
     const res = await request(app).get('/api/v2/me/profile').set(auth());
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ membershipNumber: 'M20260001', church: { name: 'Grace UMC' }, section: { name: 'East' } });
     expect(res.body).not.toHaveProperty('passwordHash');
     expect(res.body).not.toHaveProperty('churchId');
+  });
+
+  test('returns the caller\'s recorded church information without requiring a second identity', async () => {
+    prisma.member.findUnique.mockResolvedValue({
+      ...profileRow,
+      nextOfKin: { name: 'Tafadzwa Moyo', relationship: 'Sister', phone: '0773000000', altPhone: null, address: null },
+      photo: { id: 'photo-1' },
+      organizationMemberships: [{ membershipStatus: 'ACTIVE', joinedAt: new Date('2023-01-01'), endedAt: null, organization: { id: 'org-1', name: 'UMYF', shortName: 'UMYF' } }],
+      appointments: [{ id: 'a1', scopeType: 'ORGANIZATION', scopeId: 'org-1', sectionId: null, committeeId: null, department: null, termStart: new Date('2024-01-01'), termEnd: null, status: 'ACTIVE', position: { code: 'ORG_SECRETARY', name: 'Secretary' } }],
+    });
+    prisma.baptismRecord.findMany.mockResolvedValue([{ status: 'BAPTIZED', baptismDate: new Date('2010-02-03'), location: 'Grace UMC', recordedAt: new Date('2010-02-04') }]);
+    prisma.confirmationRecord.findMany.mockResolvedValue([{ status: 'CONFIRMED', confirmationDate: new Date('2011-02-03'), location: 'Grace UMC', recordedAt: new Date('2011-02-04') }]);
+
+    const res = await request(app).get('/api/v2/me/profile').set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      nextOfKin: { name: 'Tafadzwa Moyo', relationship: 'Sister' },
+      emergencyContact: { phone: '0773000000' },
+      hasProfilePhoto: true,
+      organizationMemberships: [{ id: 'org-1', shortName: 'UMYF', status: 'ACTIVE' }],
+      ministryParticipation: [{ id: 'a1', position: { code: 'ORG_SECRETARY' }, status: 'ACTIVE' }],
+      baptismDetails: [{ status: 'BAPTIZED' }],
+      confirmationDetails: [{ status: 'CONFIRMED' }],
+    });
+    expect(prisma.baptismRecord.findMany.mock.calls[0][0].where).toEqual({ churchId: 'church-1', memberId: 'member-1' });
+  });
+
+  test('fails closed for a stale cross-church account link', async () => {
+    prisma.member.findUnique.mockResolvedValue({ ...profileRow, churchId: 'church-2' });
+    expect((await request(app).get('/api/v2/me/profile').set(auth())).status).toBe(404);
+    expect(prisma.baptismRecord.findMany).not.toHaveBeenCalled();
   });
 
   test.each([

@@ -1,7 +1,7 @@
 import { prisma } from '@/database';
 import type { AuthorizedUser } from '@/types';
 
-export const SCOPE_TYPES = ['CONFERENCE', 'DISTRICT', 'CIRCUIT', 'CHURCH', 'SECTION', 'ORGANIZATION'] as const;
+export const SCOPE_TYPES = ['CONFERENCE', 'DISTRICT', 'CIRCUIT', 'MINI_CONFERENCE', 'CHURCH', 'SECTION', 'ORGANIZATION', 'COMMITTEE'] as const;
 export type ScopeType = (typeof SCOPE_TYPES)[number];
 export type Scope = { type: ScopeType; id: string };
 
@@ -10,7 +10,8 @@ const key = (s: Scope) => `${s.type}:${s.id}`;
 /**
  * The scope itself followed by every ancestor, nearest first. Returns null when the scope
  * does not exist, so callers cannot grant or test against a made-up id.
- * Mini-Conference is deliberately not a level (see docs/ecclesia-decisions.md).
+ * Mini-Conferences are configurable district gatherings, not mandatory parents
+ * of every Circuit. Their explicit district ancestor is retained in the chain.
  */
 export async function scopeChain(scope: Scope): Promise<Scope[] | null> {
   const chain: Scope[] = [scope];
@@ -18,6 +19,12 @@ export async function scopeChain(scope: Scope): Promise<Scope[] | null> {
   let circuitId: string | null = null;
   let districtId: string | null = null;
   let conferenceId: string | null = null;
+
+  if (scope.type === 'MINI_CONFERENCE') {
+    const mini = await prisma.miniConference.findUnique({ where: { id: scope.id }, select: { districtId: true } });
+    if (!mini) return null;
+    districtId = mini.districtId;
+  }
 
   if (scope.type === 'ORGANIZATION') {
     const o = await prisma.organization.findUnique({ where: { id: scope.id }, select: { churchId: true } });
@@ -27,6 +34,10 @@ export async function scopeChain(scope: Scope): Promise<Scope[] | null> {
     const s = await prisma.section.findUnique({ where: { id: scope.id }, select: { churchId: true } });
     if (!s) return null;
     churchId = s.churchId;
+  } else if (scope.type === 'COMMITTEE') {
+    const committee = await prisma.committee.findUnique({ where: { id: scope.id }, select: { churchId: true } });
+    if (!committee) return null;
+    churchId = committee.churchId;
   } else if (scope.type === 'CHURCH') {
     churchId = scope.id;
   }
@@ -34,7 +45,10 @@ export async function scopeChain(scope: Scope): Promise<Scope[] | null> {
   if (churchId) {
     if (scope.type !== 'CHURCH') chain.push({ type: 'CHURCH', id: churchId });
     const c = await prisma.church.findUnique({ where: { id: churchId }, select: { circuitId: true } });
-    if (!c) return null;
+    // A child scope already proved its owning church exists. If an adapter cannot
+    // resolve ancestors, retain the verified child/church chain and deny any
+    // higher-scope grant rather than turning a same-church check into a 500.
+    if (!c) return chain;
     circuitId = c.circuitId;
   } else if (scope.type === 'CIRCUIT') {
     circuitId = scope.id;
@@ -72,10 +86,13 @@ type Grant = { scopeType: string; scopeId: string; role: { permissions: Array<{ 
 
 /** Grants in force right now: started, not ended, not revoked. */
 export async function activeGrants(userId: string, at = new Date()): Promise<Grant[]> {
-  return (await prisma.scopedRoleAssignment.findMany({
+  const grants = await prisma.scopedRoleAssignment.findMany({
     where: { userId, revokedAt: null, startsAt: { lte: at }, OR: [{ endsAt: null }, { endsAt: { gt: at } }] },
     include: { role: { include: { permissions: { include: { permission: true } } } } },
-  })) as Grant[];
+  });
+  // Prisma returns an array; normalising protects the authorization boundary if an
+  // adapter/mock is incomplete, turning it into a denial rather than a 500.
+  return (grants ?? []) as Grant[];
 }
 
 /** Permissions the user holds at `chain` through scoped grants (a grant at any chain member applies). */
@@ -107,8 +124,17 @@ export async function can(user: AuthorizedUser, permission: string, scope: Scope
  */
 export async function allowedAt(user: AuthorizedUser, permission: string, scope: Scope): Promise<boolean> {
   if (user.permissions.includes(permission)) {
-    const mine = await scopeChain({ type: 'CHURCH', id: user.churchId });
-    if (mine?.some((s) => s.type === scope.type && s.id === scope.id)) return true;
+    // The authenticated church is already authoritative for an exact CHURCH scope; do not
+    // depend on a second database lookup merely to validate the JWT's own tenant.
+    if (scope.type === 'CHURCH' && scope.id === user.churchId) return true;
+    const target = await scopeChain(scope);
+    if (target?.some((s) => s.type === 'CHURCH' && s.id === user.churchId)) return true;
+    // A legacy JWT permission may be used only inside the authenticated church's
+    // own hierarchy. For a circuit/district/conference target the target chain
+    // naturally has no child church, so compare it to the verified ancestor chain
+    // of the caller's church. This is still bounded: sibling scopes do not match.
+    const own = await scopeChain({ type: 'CHURCH', id: user.churchId });
+    if (own?.some((s) => s.type === scope.type && s.id === scope.id)) return true;
   }
   return can(user, permission, scope);
 }

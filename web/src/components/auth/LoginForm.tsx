@@ -34,11 +34,11 @@ export const LoginForm = () => {
   };
 
   return (
-    <div className="w-full max-w-md rounded-lg border border-gray-200/80 bg-white p-7 shadow-lg sm:p-9">
+    <div className="w-full max-w-md rounded-card border border-gray-300 bg-white p-7 shadow-lift sm:p-9">
       <div className="mb-4 flex justify-end"><LanguageSwitcher /></div>
       <div className="mb-8">
         <p className="mb-2 text-xs font-medium uppercase tracking-[0.2em] text-primary-700">Welcome to Ecclesia</p>
-        <h1 className="text-2xl font-medium text-gray-950">{requiresTwoFactor ? t('login.twoFactorTitle') : t('login.welcome')}</h1>
+        <h1 className="text-2xl font-semibold text-gray-950">{requiresTwoFactor ? t('login.twoFactorTitle') : t('login.welcome')}</h1>
         <p className="mt-2 text-gray-600">
           {requiresTwoFactor ? t('login.twoFactorSubtitle') : t('login.subtitle')}
         </p>
@@ -84,7 +84,7 @@ export const LoginForm = () => {
             </div>
           </>
         )}
-        <button className="min-h-12 w-full rounded-md bg-primary-600 px-4 py-3 font-medium text-white shadow-md shadow-primary-600/20 hover:bg-primary-700 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={isSubmitting}>
+        <button className="min-h-12 w-full rounded-[10px] bg-primary-700 px-4 py-3 font-semibold text-white shadow-sm hover:bg-primary-800 disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={isSubmitting}>
           {isSubmitting ? t('login.signingIn') : requiresTwoFactor ? t('login.verify') : t('login.signIn')}
         </button>
         {requiresTwoFactor && (

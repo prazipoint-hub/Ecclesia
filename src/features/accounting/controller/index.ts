@@ -54,12 +54,12 @@ export class AccountingController {
   sync = guarded(async (req, res) => { res.json(await ledgerService.syncSubledgers(req.user!, SyncSchema.parse(req.body ?? {}).preview)); });
 
   // reports
-  trialBalance = guarded(async (req, res) => { res.json(await ledgerService.trialBalance(req.user!, ReportQuerySchema.parse(req.query).asOf)); });
+  trialBalance = guarded(async (req, res) => { const q = ReportQuerySchema.parse(req.query); res.json(await ledgerService.trialBalance(req.user!, q.asOf, q.currency)); });
   incomeStatement = guarded(async (req, res) => {
-    const { from, to } = ReportQuerySchema.parse(req.query);
-    res.json(await ledgerService.incomeStatement(req.user!, from, to));
+    const { from, to, currency } = ReportQuerySchema.parse(req.query);
+    res.json(await ledgerService.incomeStatement(req.user!, from, to, currency));
   });
-  balanceSheet = guarded(async (req, res) => { res.json(await ledgerService.balanceSheet(req.user!, ReportQuerySchema.parse(req.query).asOf)); });
+  balanceSheet = guarded(async (req, res) => { const q = ReportQuerySchema.parse(req.query); res.json(await ledgerService.balanceSheet(req.user!, q.asOf, q.currency)); });
 
   // budgets
   listBudgets = guarded(async (req, res) => { res.json(await budgetService.list(req.user!)); });

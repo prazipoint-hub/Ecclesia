@@ -5,6 +5,7 @@ import { apiClient } from '@/utils/api';
  * keeps the admin's real token aside so "Exit" can put it back. Nothing here grants access.
  */
 const BACKUP_KEY = 'previewBackupToken';
+const RETURN_KEY = 'previewReturnPath';
 export interface PreviewInfo { roleId: string; roleName: string; expiresAt: number | null }
 
 export const readPreview = (token = localStorage.getItem('token')): PreviewInfo | null => {
@@ -22,14 +23,17 @@ export const startPreview = async (roleId: string) => {
   const real = localStorage.getItem('token');
   const { data } = await apiClient.post<{ token: string }>('/api/v2/access/preview', { roleId });
   if (real) sessionStorage.setItem(BACKUP_KEY, real);
+  sessionStorage.setItem(RETURN_KEY, `${window.location.pathname}${window.location.search}`);
   localStorage.setItem('token', data.token);
-  window.location.assign('/dashboard');
+  window.location.assign('/dashboard/church');
 };
 
 export const exitPreview = async () => {
   try { await apiClient.post('/api/v2/access/preview/exit'); } catch { /* the token may already have expired; still leave */ }
   const real = sessionStorage.getItem(BACKUP_KEY);
+  const returnPath = sessionStorage.getItem(RETURN_KEY);
   sessionStorage.removeItem(BACKUP_KEY);
+  sessionStorage.removeItem(RETURN_KEY);
   if (real) localStorage.setItem('token', real);
-  window.location.assign(real ? '/dashboard' : '/login');
+  window.location.assign(real ? (returnPath || '/admin/roles') : '/login');
 };

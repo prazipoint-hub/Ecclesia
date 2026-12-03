@@ -2,7 +2,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
 import type { AuthorizedUser } from '@/types';
 import { pastoralCareRepository as repository } from '../repository';
 import type { CreateCounselingInput, UpdateCounselingInput } from '../types';
-import { actorOf, audit, auditStrict, caseInChurch, memberInChurch, require } from './common';
+import { actorOf, audit, auditStrict, caseInChurch, has, memberInChurch, require } from './common';
 
 const CONFIDENTIAL = 'pastoral:counseling:confidential';
 
@@ -16,17 +16,17 @@ export const redact = <T extends Session>(session: T) => {
 
 export class CounselingService {
   async list(user: AuthorizedUser, query: { memberId?: string; caseId?: string; skip: number; take: number }) {
-    require(user, 'pastoral:counseling:view');
+    await require(user, 'pastoral:counseling:view');
     const where = { churchId: user.churchId, ...(query.memberId ? { memberId: query.memberId } : {}), ...(query.caseId ? { caseId: query.caseId } : {}) };
     const { items, total } = await repository.listCounseling(where, query);
     return { items: items.map(redact), total };
   }
 
   async get(user: AuthorizedUser, id: string) {
-    require(user, 'pastoral:counseling:view');
+    await require(user, 'pastoral:counseling:view');
     const session = await repository.findCounseling(user.churchId, id);
     if (!session) throw new NotFoundError('Counseling session');
-    if (!user.permissions.includes(CONFIDENTIAL)) return redact(session);
+    if (!(await has(user, CONFIDENTIAL))) return redact(session);
     if (session.confidentialNotes || session.followUpPlan) {
       await auditStrict(user, 'COUNSELING_CONFIDENTIAL_VIEWED', 'COUNSELING', id, { memberId: session.memberId });
       return { ...redact(session), confidentialNotes: session.confidentialNotes, followUpPlan: session.followUpPlan };
@@ -35,9 +35,9 @@ export class CounselingService {
   }
 
   async create(user: AuthorizedUser, input: CreateCounselingInput) {
-    require(user, 'pastoral:counseling:create');
+    await require(user, 'pastoral:counseling:create');
     const counselor = actorOf(user);
-    if ((input.confidentialNotes || input.followUpPlan) && !user.permissions.includes(CONFIDENTIAL)) {
+    if ((input.confidentialNotes || input.followUpPlan) && !(await has(user, CONFIDENTIAL))) {
       throw new ForbiddenError(`Forbidden: ${CONFIDENTIAL} permission required`);
     }
     await memberInChurch(user, input.memberId);
@@ -53,10 +53,10 @@ export class CounselingService {
   }
 
   async update(user: AuthorizedUser, id: string, input: UpdateCounselingInput) {
-    require(user, 'pastoral:counseling:update');
+    await require(user, 'pastoral:counseling:update');
     actorOf(user);
     const touchesConfidential = input.confidentialNotes !== undefined || input.followUpPlan !== undefined;
-    if (touchesConfidential && !user.permissions.includes(CONFIDENTIAL)) throw new ForbiddenError(`Forbidden: ${CONFIDENTIAL} permission required`);
+    if (touchesConfidential && !(await has(user, CONFIDENTIAL))) throw new ForbiddenError(`Forbidden: ${CONFIDENTIAL} permission required`);
     const existing = await repository.findCounseling(user.churchId, id);
     if (!existing) throw new NotFoundError('Counseling session');
     const updated = await repository.updateCounseling(id, input);

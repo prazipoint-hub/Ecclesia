@@ -81,6 +81,22 @@ export class AuthController {
         res.status(404).json({ error: 'User not found' });
         return;
       }
+      // A preview token is intentionally detached from the administrator's member,
+      // appointments and scoped assignments. Never hydrate the administrator's full
+      // client profile into that session: doing so leaks navigation and dashboard data.
+      if (req.user!.preview) {
+        res.json({
+          ...user,
+          firstName: 'Previewing',
+          lastName: req.user!.preview.roleName,
+          permissions: req.user!.permissions,
+          committees: [],
+          sbus: [],
+          organizationContexts: [],
+          defaultContextId: undefined,
+        });
+        return;
+      }
       res.json(user);
     } catch (error) {
       respondError(error, res);

@@ -14,14 +14,14 @@ export const AuthShell = ({ title, subtitle, children }: AuthShellProps) => (
     <div className="relative w-full max-w-md">
       <div className="mb-6 flex items-center justify-center gap-3 text-white">
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15 backdrop-blur">
-          <Church className="h-6 w-6 text-amber-300" />
+          <Church className="h-6 w-6 text-blue-200" />
         </span>
         <div>
           <p className="font-display text-lg font-medium leading-tight">Ecclesia</p>
           <p className="text-xs text-primary-200">Church management, thoughtfully connected</p>
         </div>
       </div>
-      <div className="rounded-lg border border-white/20 bg-white p-6 shadow-lg shadow-black/20 sm:p-8">
+      <div className="rounded-card border border-white/20 bg-white p-6 shadow-lift sm:p-8">
         <p className="page-eyebrow">Secure account access</p>
         <h1 className="mt-2 text-2xl font-medium text-gray-950">{title}</h1>
         {subtitle && <p className="mt-2 leading-relaxed text-gray-600">{subtitle}</p>}
@@ -61,4 +61,4 @@ export const validateNewPassword = (password: string, confirm: string): string |
 };
 
 export const primaryButtonClass =
-  'inline-flex min-h-12 w-full items-center justify-center rounded-md bg-primary-600 px-4 py-3 font-medium text-white shadow-sm hover:bg-primary-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60';
+  'inline-flex min-h-12 w-full items-center justify-center rounded-[10px] bg-primary-700 px-4 py-3 font-semibold text-white shadow-sm hover:bg-primary-800 disabled:cursor-not-allowed disabled:opacity-60';

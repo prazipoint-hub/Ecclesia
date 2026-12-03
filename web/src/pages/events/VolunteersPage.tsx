@@ -76,7 +76,7 @@ export const VolunteersPage = () => {
           </div>
           <ApiError error={setState.error} />
           <DataState query={all.query} empty="No volunteer assignments.">
-            <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+            <div className="data-table-shell data-table-scroll">
               <table className="min-w-full divide-y divide-gray-200">
                 <thead><tr><th className={th}>Event</th><th className={th}>Volunteer</th><th className={th}>Role</th><th className={th}>Status</th><th className={th} /></tr></thead>
                 <tbody className="divide-y divide-gray-100">

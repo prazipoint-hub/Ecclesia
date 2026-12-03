@@ -4,6 +4,9 @@ import { MainLayout } from '@/components/Layout/MainLayout';
 import { useOrganizationStore, type OrganizationScope } from '@/stores/organizationStore';
 import { useAuthStore } from '@stores/authStore';
 import { ScopeBadge } from '@/components/hierarchy/ScopeBadge';
+import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
+import { MetricCard } from '@/components/common/MetricCard';
+import { Button } from '@/components/common/Button';
 
 type WorkspaceView = 'dashboard' | 'structure' | 'committees' | 'management';
 
@@ -30,6 +33,17 @@ export const ScopeWorkspacePage = ({
   const sbus = selected ? getSbusForScope(selected.id) : [];
   const scopePath = scope.toLowerCase();
   const canRollUp = (useAuthStore((state) => state.user?.permissions) ?? []).includes('report:view:all_churches') && scope !== 'SECTION';
+  const sectionActions = selected && scope === 'SECTION' ? [
+    { label: 'Overview', detail: 'Section dashboard and current scope', to: '/section' },
+    { label: 'Members', detail: 'Find and maintain section members', to: '/members/search' },
+    { label: 'Leadership', detail: 'Appointments, terms and history', to: '/leadership/register' },
+    { label: 'Finance', detail: 'Balances and scoped finance controls', to: `/sections/${selected.id}/finance` },
+    { label: 'POS', detail: 'Record a payment and issue its receipt', to: `/sections/${selected.id}/finance#receipts` },
+    { label: 'Expenditure', detail: 'Submit and approve section spending', to: `/sections/${selected.id}/finance#expenditure` },
+    { label: 'Documents', detail: 'Files held in this section scope', to: `/documents?scopeType=SECTION&scopeId=${encodeURIComponent(selected.id)}` },
+    { label: 'Audits', detail: 'Half-year audit cycles and findings', to: `/sections/${selected.id}/audits` },
+    { label: 'Reports', detail: 'Administrative and financial reports', to: '/section/reports' },
+  ] : [];
 
   const selectWorkspace = () => {
     if (selected) setSelectedUnitId(selected.id);
@@ -38,36 +52,18 @@ export const ScopeWorkspacePage = ({
 
   return (
     <MainLayout>
-      <div className="mx-auto max-w-[1440px] space-y-6">
-        <div className="relative overflow-hidden rounded-lg border border-gray-200/80 bg-white p-6 shadow-card">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="relative">
-              <div className="flex items-center gap-3">
-                <ScopeBadge type={scope} />
-                <span className="page-eyebrow">
-                  Workspace
-                </span>
-              </div>
-              <h1 className="mt-3 text-2xl font-medium text-gray-950 sm:text-2xl">{titleFor(scope, view)}</h1>
-              <p className="mt-2 text-gray-600">
-                {selected?.displayName ?? `Choose a ${scope.toLowerCase()} workspace`}.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={selectWorkspace}
-              className="relative h-9 rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-700 hover:shadow-md"
-            >
-              Use this workspace
-            </button>
-          </div>
-        </div>
+      <div className="app-page">
+        <PageHeader
+          title={titleFor(scope, view)}
+          description={`${selected?.displayName ?? `Choose a ${scope.toLowerCase()} workspace`}. Review operational activity, governance and reporting for this scope.`}
+          breadcrumbs={[{ label: 'Overview', to: `/${scopePath}` }, { label: scope.charAt(0) + scope.slice(1).toLowerCase() }]}
+          actions={<Button onClick={selectWorkspace}>Use this workspace</Button>}
+        >
+          <div className="mt-3"><ScopeBadge type={scope} /></div>
+        </PageHeader>
         {view === 'structure' ? (
-          <section className="rounded-lg border border-gray-200/80 bg-white p-6 shadow-card">
-            <div className="flex items-center gap-3">
-              <Building2 className="h-5 w-5 text-primary-600" />
-              <h2 className="text-lg font-medium text-gray-900">Available workspaces</h2>
-            </div>
+          <section className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
+            <SectionHeading title="Available workspaces" description="Choose the organisational unit you want to operate in." />
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {units
                 .filter((unit) => unit.type !== 'SECTION')
@@ -85,7 +81,7 @@ export const ScopeWorkspacePage = ({
             </div>
           </section>
         ) : view === 'committees' ? (
-          <section className="rounded-lg border border-gray-200/80 bg-white p-6 shadow-card">
+          <section className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
             <div className="flex items-center gap-3">
               <Layers3 className="h-5 w-5 text-primary-600" />
               <h2 className="text-lg font-medium text-gray-900">Committee workspace</h2>
@@ -102,20 +98,18 @@ export const ScopeWorkspacePage = ({
         ) : (
           <>
             <div className="grid gap-4 md:grid-cols-3">
-              <Summary
+              <MetricCard
                 label="Current workspace"
                 value={selected?.displayName ?? 'Not selected'}
                 icon={Building2}
               />
-              <Summary label="Sub-unit dashboards" value={String(sbus.length)} icon={Layers3} />
-              <Summary label="Reporting" value="Available" icon={FileText} />
+              <MetricCard label="Sub-unit dashboards" value={String(sbus.length)} context="Available in this scope" icon={Layers3} />
+              <MetricCard label="Reporting" value="Available" context="Live scoped reports" icon={FileText} />
             </div>
-            <section className="rounded-lg border border-gray-200/80 bg-white p-6 shadow-card">
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="h-5 w-5 text-primary-600" />
-                <h2 className="text-lg font-medium text-gray-900">Workspace actions</h2>
-              </div>
+            <section className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
+              <SectionHeading title="Workspace actions" description="Open the operational areas available for this scope." action={<ShieldCheck className="h-5 w-5 text-primary-600" />} />
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {sectionActions.map((action) => <Link key={action.label} to={action.to} className="rounded-md border border-gray-200 p-4 transition-colors hover:border-primary-300 hover:bg-primary-50"><p className="font-medium text-gray-900">{action.label}</p><p className="mt-1 text-sm text-gray-500">{action.detail}</p></Link>)}
                 {sbus.map((sbu) => (
                   <Link
                     key={sbu.id}
@@ -126,13 +120,22 @@ export const ScopeWorkspacePage = ({
                     <p className="mt-1 text-sm text-gray-500">Open SBU dashboard</p>
                   </Link>
                 ))}
-                <Link
+                {scope !== 'SECTION' && <Link
                   to={`/${scopePath}/reports`}
                   className="rounded-md border border-gray-200 p-4 transition-colors hover:border-primary-300 hover:bg-primary-50"
                 >
                   <p className="font-medium text-gray-900">Reports</p>
                   <p className="mt-1 text-sm text-gray-500">Generate administrative reports</p>
-                </Link>
+                </Link>}
+                {selected && scope === 'CIRCUIT' && (
+                  <Link
+                    to={`/${scope === 'CIRCUIT' ? 'circuits' : 'sections'}/${selected.id}/finance`}
+                    className="rounded-md border border-gray-200 p-4 transition-colors hover:border-primary-300 hover:bg-primary-50"
+                  >
+                    <p className="font-medium text-gray-900">Finance workspace</p>
+                    <p className="mt-1 text-sm text-gray-500">Receipts, expenditure approvals and balances</p>
+                  </Link>
+                )}
                 {canRollUp && (
                   <Link
                     to="/dashboard/hierarchy"
@@ -150,19 +153,3 @@ export const ScopeWorkspacePage = ({
     </MainLayout>
   );
 };
-
-const Summary = ({
-  label,
-  value,
-  icon: Icon,
-}: {
-  label: string;
-  value: string;
-  icon: typeof Building2;
-}) => (
-  <div className="rounded-lg border border-gray-200/80 bg-white p-5 shadow-card">
-    <span className="inline-flex rounded-md bg-primary-50 p-2.5 text-primary-700"><Icon className="h-5 w-5" /></span>
-    <p className="mt-4 text-sm text-gray-500">{label}</p>
-    <p className="mt-1 font-display text-xl font-medium text-gray-950">{value}</p>
-  </div>
-);

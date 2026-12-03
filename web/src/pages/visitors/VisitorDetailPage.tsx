@@ -108,7 +108,7 @@ export const VisitorDetailPage = () => {
                 {joined && v.convertedMemberId && <Link to={`/members/${v.convertedMemberId}`} className="text-sm font-medium text-primary-700 hover:underline">View member record</Link>}
               </div>
               {converted && <SuccessNotice message={`Now a member. Membership number ${converted.membershipNumber}.`} />}
-              <dl className="grid gap-5 rounded-md border border-gray-200 bg-white p-6 shadow-sm sm:grid-cols-2">
+              <dl className="grid gap-5 rounded-card border border-gray-300 bg-white p-6 shadow-card sm:grid-cols-2">
                 <Row label="Email" value={v.email} />
                 <Row label="Phone" value={v.phone} />
                 <Row label="Heard about us" value={v.source} />
@@ -116,7 +116,7 @@ export const VisitorDetailPage = () => {
               </dl>
 
               {canManage && !joined && (
-                <form onSubmit={submitFollowUp} className="space-y-4 rounded-md border border-gray-200 bg-white p-6 shadow-sm" aria-label="Log a follow-up">
+                <form onSubmit={submitFollowUp} className="space-y-4 rounded-card border border-gray-300 bg-white p-6 shadow-card" aria-label="Log a follow-up">
                   <h2 className="text-lg font-medium text-gray-900">Log a follow-up</h2>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <FormSelect label="How" value={method} options={METHODS.map((m) => ({ value: m, label: titleCase(m) }))} onChange={(e) => setMethod(e.target.value as FollowUpMethod)} />

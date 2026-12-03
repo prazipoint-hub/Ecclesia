@@ -66,6 +66,12 @@ describe('expenditure approval gate', () => {
     await gate(user('a'), 'CHURCH', 'e1', 10, true);
     expect(prisma.expenditureApproval.updateMany).toHaveBeenCalled();
   });
+
+  test('a request with a staged workflow cannot fall back to the legacy threshold path', async () => {
+    prisma.approvalWorkflowRun.findFirst.mockResolvedValue({ id: 'run-1' });
+    await expect(gate(user('a'), 'SECTION', 'e-staged', 10, true)).rejects.toThrow(/staged approval workflow/);
+    expect(prisma.expenditureApproval.create).not.toHaveBeenCalled();
+  });
 });
 
 describe('payment segregation', () => {

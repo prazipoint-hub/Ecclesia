@@ -15,7 +15,7 @@ const NEXT: Record<string, string[]> = {
 
 export class ReferralService {
   async list(user: AuthorizedUser, query: { status?: string; caseId?: string; memberId?: string; skip: number; take: number }) {
-    require(user, 'pastoral:referral:view');
+    await require(user, 'pastoral:referral:view');
     const where = {
       churchId: user.churchId,
       ...(query.status ? { status: query.status } : {}),
@@ -26,14 +26,14 @@ export class ReferralService {
   }
 
   async get(user: AuthorizedUser, id: string) {
-    require(user, 'pastoral:referral:view');
+    await require(user, 'pastoral:referral:view');
     const referral = await repository.findReferral(user.churchId, id);
     if (!referral) throw new NotFoundError('Referral');
     return referral;
   }
 
   async create(user: AuthorizedUser, input: CreateReferralInput) {
-    require(user, 'pastoral:referral:create');
+    await require(user, 'pastoral:referral:create');
     const actor = actorOf(user);
     const pastoralCase = await caseInChurch(user, input.caseId);
     if (pastoralCase.status === 'CLOSED') throw new ConflictError('A closed pastoral case cannot receive a referral');
@@ -53,7 +53,7 @@ export class ReferralService {
   }
 
   async update(user: AuthorizedUser, id: string, input: UpdateReferralInput) {
-    require(user, 'pastoral:referral:update');
+    await require(user, 'pastoral:referral:update');
     actorOf(user);
     const referral = await repository.findReferral(user.churchId, id);
     if (!referral) throw new NotFoundError('Referral');

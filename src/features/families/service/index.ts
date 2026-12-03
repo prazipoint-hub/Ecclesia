@@ -3,13 +3,18 @@ import { Family } from '@prisma/client';
 import { AuthorizedUser } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
 import { prisma } from '@/database';
+import { assertAt } from '@/features/access/service/scope';
+import { ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
 
 export class FamilyService {
   /**
    * Get family by ID
    */
   async getFamily(id: string, user: AuthorizedUser) {
-    return familyRepository.findById(id, user);
+    const family = await familyRepository.findById(id);
+    if (!family) return null;
+    await assertAt(user, 'family:view', { type: 'CHURCH', id: family.churchId });
+    return family;
   }
 
   /**
@@ -20,7 +25,13 @@ export class FamilyService {
     user: AuthorizedUser,
     options?: { skip?: number; take?: number; sectionId?: string }
   ) {
-    return familyRepository.listByChurch(churchId, user, options);
+    await assertAt(user, 'family:view', { type: 'CHURCH', id: churchId });
+    if (options?.sectionId) {
+      const section = await prisma.section.findUnique({ where: { id: options.sectionId }, select: { churchId: true } });
+      if (!section || section.churchId !== churchId) throw new ValidationError('Section does not belong to this church');
+      await assertAt(user, 'family:view', { type: 'SECTION', id: options.sectionId });
+    }
+    return familyRepository.listByChurch(churchId, options);
   }
 
   /**
@@ -35,12 +46,15 @@ export class FamilyService {
     },
     user: AuthorizedUser
   ): Promise<Family> {
-    if (!user.permissions.includes('family:create')) {
-      throw new Error('Unauthorized: family:create permission required');
+    await assertAt(user, 'family:create', { type: 'CHURCH', id: data.churchId });
+    if (data.sectionId) {
+      const section = await prisma.section.findUnique({ where: { id: data.sectionId }, select: { churchId: true } });
+      if (!section || section.churchId !== data.churchId) throw new ValidationError('Section does not belong to this church');
+      await assertAt(user, 'family:create', { type: 'SECTION', id: data.sectionId });
     }
-
-    if (data.churchId !== user.churchId && !user.permissions.includes('family:create:all_churches')) {
-      throw new Error('Unauthorized: cannot create family in another church');
+    if (data.headOfFamilyId) {
+      const head = await prisma.member.findUnique({ where: { id: data.headOfFamilyId }, select: { churchId: true } });
+      if (!head || head.churchId !== data.churchId) throw new ValidationError('Head of family does not belong to this church');
     }
 
     const family = await familyRepository.create({
@@ -72,15 +86,14 @@ export class FamilyService {
     relationshipType: string,
     user: AuthorizedUser
   ) {
-    if (!user.permissions.includes('family:update')) {
-      throw new Error('Unauthorized: family:update permission required');
-    }
-
-    // Verify family exists and user can access
-    const family = await familyRepository.findById(familyId, user);
+    const family = await familyRepository.findById(familyId);
     if (!family) {
-      throw new Error('Family not found');
+      throw new NotFoundError('Family');
     }
+    await assertAt(user, 'family:update', { type: 'CHURCH', id: family.churchId });
+    if (family.sectionId) await assertAt(user, 'family:update', { type: 'SECTION', id: family.sectionId });
+    const member = await prisma.member.findUnique({ where: { id: memberId }, select: { churchId: true } });
+    if (!member || member.churchId !== family.churchId) throw new ValidationError('Member does not belong to this family church');
 
     const relationship = await familyRepository.addMember(familyId, memberId, relationshipType);
 
@@ -100,10 +113,12 @@ export class FamilyService {
    * Get family members with relationships
    */
   async getFamilyMembers(familyId: string, user: AuthorizedUser) {
-    const family = await familyRepository.findById(familyId, user);
+    const family = await familyRepository.findById(familyId);
     if (!family) {
-      throw new Error('Family not found');
+      throw new NotFoundError('Family');
     }
+    await assertAt(user, 'family:view', { type: 'CHURCH', id: family.churchId });
+    if (family.sectionId) await assertAt(user, 'family:view', { type: 'SECTION', id: family.sectionId });
 
     return familyRepository.getMembers(familyId);
   }
@@ -118,13 +133,8 @@ export class FamilyService {
       select: { churchId: true },
     });
 
-    if (!memberSvc) {
-      throw new Error('Member not found');
-    }
-
-    if (memberSvc.churchId !== user.churchId && !user.permissions.includes('family:view:all_churches')) {
-      throw new Error('Unauthorized: cannot view member families');
-    }
+    if (!memberSvc) throw new NotFoundError('Member');
+    await assertAt(user, 'family:view', { type: 'CHURCH', id: memberSvc.churchId });
 
     return familyRepository.getForMember(memberId);
   }

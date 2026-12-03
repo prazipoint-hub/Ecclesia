@@ -20,7 +20,7 @@ const withEffectiveStatus = <T extends FollowUp>(f: T) => ({
 
 export class FollowUpService {
   async list(user: AuthorizedUser, query: { status?: string; caseId?: string; memberId?: string; skip: number; take: number }) {
-    require(user, 'pastoral:followup:view');
+    await require(user, 'pastoral:followup:view');
     const now = new Date();
     const open = { in: ['PENDING', 'OVERDUE'] };
     const statusFilter =
@@ -39,7 +39,7 @@ export class FollowUpService {
   }
 
   async create(user: AuthorizedUser, input: CreateFollowUpInput) {
-    require(user, 'pastoral:followup:manage');
+    await require(user, 'pastoral:followup:manage');
     actorOf(user);
     const pastoralCase = await caseInChurch(user, input.caseId);
     if (pastoralCase.status === 'CLOSED') throw new ConflictError('A closed pastoral case cannot get a follow-up');
@@ -65,7 +65,7 @@ export class FollowUpService {
   }
 
   private async finish(user: AuthorizedUser, id: string, status: 'COMPLETED' | 'CANCELLED', notes?: string) {
-    require(user, 'pastoral:followup:manage');
+    await require(user, 'pastoral:followup:manage');
     actorOf(user);
     const followUp = await repository.findFollowUp(user.churchId, id);
     if (!followUp) throw new NotFoundError('Follow-up');

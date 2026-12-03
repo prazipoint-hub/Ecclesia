@@ -80,6 +80,27 @@ describe('circuit onboarding page', () => {
     expect(screen.getByRole('button', { name: 'Complete onboarding' })).toBeDisabled();
     expect(screen.queryByText('Register a circuit')).toBeNull(); // no registrable district for this user
   });
+
+  test('requires and submits the circuit identifier expected by the API', async () => {
+    const user = userEvent.setup();
+    signIn(['circuit:view', 'circuit:register']);
+    route({
+      '/api/v2/hierarchy/units': { conferences: [{ id: 'conf1', name: 'Harare' }], districts: [{ id: 'd1', name: 'Central', conferenceId: 'conf1' }] },
+      '/api/v2/hierarchy/circuits': { circuits: [] },
+    });
+    post.mockResolvedValue({ data: { created: true, circuit: { id: 'c2', name: 'East' } } });
+    renderAt('/circuits', '/circuits', <CircuitOnboardingPage />);
+    await user.type(await screen.findByLabelText('Circuit name'), 'East');
+    await user.type(screen.getByLabelText('Circuit identifier'), 'HARARE-EAST-01');
+    await user.selectOptions(screen.getByLabelText('Conference'), 'conf1');
+    await user.selectOptions(screen.getByLabelText('District'), 'd1');
+    await user.type(screen.getByLabelText('First church or preaching point'), 'East Church');
+    await user.type(screen.getByLabelText('Secretary first name'), 'Ann');
+    await user.type(screen.getByLabelText('Secretary last name'), 'Moyo');
+    await user.type(screen.getByLabelText('Secretary email (invitation is sent here)'), 'ann@example.com');
+    await user.click(screen.getByRole('button', { name: 'Register circuit' }));
+    expect(post.mock.calls[0][1]).toMatchObject({ name: 'East', identificationNumber: 'HARARE-EAST-01', conferenceId: 'conf1', districtId: 'd1', firstChurch: { name: 'East Church' }, secretary: { firstName: 'Ann', lastName: 'Moyo', email: 'ann@example.com' } });
+  });
 });
 
 describe('access by unit', () => {

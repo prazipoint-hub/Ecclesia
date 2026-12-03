@@ -115,7 +115,7 @@ export const CommitteesPage = () => {
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               {committees.map((committee) => (
-                <article key={committee.id} className="group flex flex-col rounded-lg border border-gray-200/80 bg-white p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-lg">
+                <article key={committee.id} className="group flex flex-col rounded-card border border-gray-300 bg-white p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-lift">
                   <div className="flex items-start justify-between gap-3">
                     <span className="rounded-md bg-primary-50 p-2.5 text-primary-700"><UsersRound className="h-5 w-5" /></span>
                     <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600">{committee._count.members} assignment{committee._count.members === 1 ? '' : 's'}</span>

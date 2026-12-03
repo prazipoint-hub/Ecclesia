@@ -18,7 +18,7 @@ export const SettingsPage = () => {
           <h1 className="mt-2 text-2xl font-medium text-gray-950 sm:text-2xl">Settings</h1>
           <p className="mt-2 max-w-2xl text-gray-600">Manage your personal account, security and workspace access.</p>
         </div>
-        <section className="overflow-hidden rounded-lg border border-gray-200/80 bg-white shadow-card">
+        <section className="data-table-shell">
           <div className="border-b border-gray-100 bg-gradient-to-r from-primary-50 to-amber-50/60 px-5 py-4 sm:px-6">
             <div className="flex items-center gap-2 text-sm font-medium text-gray-800"><UserRound className="h-4 w-4 text-primary-700" /> Account profile</div>
           </div>
@@ -54,7 +54,7 @@ export const SettingsPage = () => {
         </section>
         <Link
           to="/settings/security"
-          className="group flex min-h-24 items-center justify-between rounded-lg border border-gray-200/80 bg-white p-5 shadow-card hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-lg sm:p-6"
+          className="group flex min-h-24 items-center justify-between rounded-card border border-gray-300 bg-white p-5 shadow-card hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-lift sm:p-6"
         >
           <span className="flex items-center gap-3">
             <span className="rounded-md bg-primary-50 p-3 text-primary-700"><KeyRound className="h-5 w-5" /></span>

@@ -6,7 +6,7 @@ import { useOrganizationStore } from '@/stores/organizationStore';
 const districtStats = [
   { label: 'Circuits', value: '12', icon: Building2, tone: 'text-blue-600 bg-blue-50' },
   { label: 'Churches/Congregations*', value: '48', icon: Users, tone: 'text-emerald-600 bg-emerald-50' },
-  { label: 'Members', value: '8,420', icon: Users, tone: 'text-violet-600 bg-violet-50' },
+  { label: 'Members', value: '8,420', icon: Users, tone: 'text-primary-700 bg-primary-50' },
   { label: 'Active Programs', value: '36', icon: FileText, tone: 'text-amber-600 bg-amber-50' },
 ];
 
@@ -21,7 +21,7 @@ const circuitSummaries = [
 const committeeOversight = [
   { name: 'Finance', value: '12/12', tone: 'bg-emerald-50 text-emerald-700' },
   { name: 'Youth', value: '9/12', tone: 'bg-sky-50 text-sky-700' },
-  { name: 'Women\'s', value: '11/12', tone: 'bg-pink-50 text-pink-700' },
+  { name: 'Women\'s', value: '11/12', tone: 'bg-primary-50 text-primary-700' },
   { name: 'Property', value: '8/12', tone: 'bg-amber-50 text-amber-700' },
 ];
 
@@ -40,7 +40,7 @@ export const DistrictDashboard = () => {
   return (
     <MainLayout>
       <div className="mx-auto max-w-7xl space-y-8">
-        <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+        <div className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-3">
@@ -74,7 +74,7 @@ export const DistrictDashboard = () => {
         </div>
 
         <div className="grid gap-6 xl:grid-cols-2">
-          <section className="rounded-md border border-gray-200 bg-white p-6 shadow-sm">
+          <section className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-xl font-medium text-gray-900">Circuits</h2>
               <button className="inline-flex items-center gap-1 text-sm font-medium text-primary-600">
@@ -92,7 +92,7 @@ export const DistrictDashboard = () => {
             </div>
           </section>
 
-          <section className="rounded-md border border-gray-200 bg-white p-6 shadow-sm">
+          <section className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
             <h2 className="text-xl font-medium text-gray-900">Committee oversight</h2>
             <div className="mt-4 space-y-3">
               {committeeOversight.map(({ name, value, tone }) => (
@@ -106,7 +106,7 @@ export const DistrictDashboard = () => {
         </div>
 
         <div className="grid gap-6 xl:grid-cols-2">
-          <section className="rounded-md border border-gray-200 bg-white p-6 shadow-sm">
+          <section className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
             <h2 className="text-xl font-medium text-gray-900">District programs</h2>
             <div className="mt-4 space-y-3">
               {districtPrograms.map(({ name, status }) => (
@@ -120,7 +120,7 @@ export const DistrictDashboard = () => {
             </div>
           </section>
 
-          <section className="rounded-md border border-gray-200 bg-white p-6 shadow-sm">
+          <section className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
             <h2 className="text-xl font-medium text-gray-900">Reports requiring review</h2>
             <div className="mt-4 space-y-3">
               {reviewItems.map((item) => (

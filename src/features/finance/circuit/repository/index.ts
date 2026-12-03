@@ -86,7 +86,7 @@ export class CircuitFinanceRepository {
   async getFinancialSummary(circuitId: string) {
     const account = await this.getFinanceAccount(circuitId);
 
-    const [incomeAggregate, expenseAggregate] = await Promise.all([
+    const [incomeAggregate, expenseAggregate, incomeCurrencies, expenseCurrencies] = await Promise.all([
       prisma.circuitReceipt.aggregate({
         _sum: { amount: true },
         where: { circuitId, status: { not: 'VOIDED' } },
@@ -95,6 +95,8 @@ export class CircuitFinanceRepository {
         _sum: { amount: true },
         where: { circuitId, status: { in: ['APPROVED', 'PAID'] } },
       }),
+      prisma.circuitReceipt.groupBy({ by: ['currency'], _sum: { amount: true }, where: { circuitId, status: { not: 'VOIDED' } } }),
+      prisma.circuitExpenditure.groupBy({ by: ['currency'], _sum: { amount: true }, where: { circuitId, status: { in: ['APPROVED', 'PAID'] } } }),
     ]);
 
     const openingBalance = Number(account?.openingBalance ?? 0);
@@ -102,11 +104,17 @@ export class CircuitFinanceRepository {
     const totalExpense = Number(expenseAggregate._sum.amount ?? 0);
     const currentBalance = openingBalance + totalIncome - totalExpense;
 
+    const currencies = new Set([...incomeCurrencies.map((row) => row.currency), ...expenseCurrencies.map((row) => row.currency)]);
+    const income = new Map(incomeCurrencies.map((row) => [row.currency, Number(row._sum.amount ?? 0)]));
+    const expense = new Map(expenseCurrencies.map((row) => [row.currency, Number(row._sum.amount ?? 0)]));
     return {
       openingBalance,
       totalIncome,
       totalExpense,
       currentBalance,
+      // The legacy scalar account remains for compatibility. New consumers must
+      // use this currency-separated view; unlike currencies are never summed.
+      byCurrency: [...currencies].map((currency) => ({ currency, income: income.get(currency) ?? 0, expenditure: expense.get(currency) ?? 0, net: (income.get(currency) ?? 0) - (expense.get(currency) ?? 0) })),
     };
   }
 }

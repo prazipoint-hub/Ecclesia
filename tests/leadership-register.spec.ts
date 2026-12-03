@@ -174,6 +174,14 @@ describe('derived grants', () => {
     expect(where).toMatchObject({ churchId: 'church-1', status: { in: ['ACTIVE', 'ENDED'] }, termStart: { lte: new Date('2025-03-01') } });
     expect(where.OR).toEqual([{ termEnd: null }, { termEnd: { gt: new Date('2025-03-01') } }]);
   });
+
+  test('the register returns the same inclusive term_end date that was imported', async () => {
+    prisma.appointment.findMany.mockResolvedValue([{ id: 'a1', churchId: 'church-1', memberId: 'a', positionId: 'p1', scopeType: 'CHURCH', scopeId: 'church-1', department: null, termStart: new Date('2026-01-01T00:00:00Z'), termEnd: exclusiveEnd('2026-12-31'), status: 'ACTIVE', member: person('a', 'Ruth', 'Moyo'), position: { code: 'LAY_LEADER', name: 'Lay Leader', groupName: null } }]);
+    prisma.appointment.count.mockResolvedValue(1);
+    const res = await request(app).get(`${base}/appointments`).set(as('u1', 'leadership:appointment:view'));
+    expect(res.status).toBe(200);
+    expect(res.body.appointments[0].termEnd).toBe('2026-12-31');
+  });
 });
 
 describe('leadership CSV preview', () => {

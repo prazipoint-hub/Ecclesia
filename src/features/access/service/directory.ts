@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/database';
 import type { AuthorizedUser } from '@/types';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
-import { SCOPE_TYPES, activeGrants, can, permissionsAt, scopeChain, type Scope } from './scope';
+import { SCOPE_TYPES, activeGrants, allowedAt, permissionsAt, scopeChain, type Scope } from './scope';
 
 /** Lookups the web screens need to assign roles safely: every one re-checks `access:assign` at the scope on the server. */
 export const ScopeQuerySchema = z.object({ scopeType: z.enum(SCOPE_TYPES), scopeId: z.string().trim().min(1).max(64), q: z.string().trim().max(100).optional() });
@@ -14,10 +14,12 @@ async function churchWhere(scope: Scope): Promise<Prisma.ChurchWhereInput | null
   switch (scope.type) {
     case 'CHURCH': return { id: scope.id };
     case 'CIRCUIT': return { circuitId: scope.id };
+    case 'MINI_CONFERENCE': return { circuit: { miniConferenceMemberships: { some: { miniConferenceId: scope.id } } } };
     case 'DISTRICT': return { circuit: { districtId: scope.id } };
     case 'CONFERENCE': return { circuit: { district: { conferenceId: scope.id } } };
     case 'SECTION': { const s = await prisma.section.findUnique({ where: { id: scope.id }, select: { churchId: true } }); return s && { id: s.churchId }; }
     case 'ORGANIZATION': { const o = await prisma.organization.findUnique({ where: { id: scope.id }, select: { churchId: true } }); return o && { id: o.churchId }; }
+    case 'COMMITTEE': { const c = await prisma.committee.findUnique({ where: { id: scope.id }, select: { churchId: true } }); return c && { id: c.churchId }; }
   }
 }
 
@@ -35,7 +37,7 @@ export class AccessDirectoryService {
   async registrableUnits(actor: AuthorizedUser) {
     const districts = await prisma.district.findMany({ include: { conference: { select: { id: true, name: true } } }, orderBy: { name: 'asc' }, take: 500 });
     const allowed: typeof districts = [];
-    for (const d of districts) if (await can(actor, 'circuit:register', { type: 'DISTRICT', id: d.id }, { legacyGlobal: true })) allowed.push(d);
+    for (const d of districts) if (await allowedAt(actor, 'circuit:register', { type: 'DISTRICT', id: d.id })) allowed.push(d);
     const conferences = new Map<string, { id: string; name: string }>();
     allowed.forEach((d) => d.conference && conferences.set(d.conference.id, d.conference));
     return { conferences: [...conferences.values()], districts: allowed.map((d) => ({ id: d.id, name: d.name, conferenceId: d.conferenceId })) };

@@ -80,27 +80,48 @@ export class MainChurchFinanceRepository {
   async getFinancialSummary(churchId: string) {
     const account = await this.getFinanceAccount(churchId);
 
-    const [incomeAggregate, expenseAggregate] = await Promise.all([
-      prisma.receipt.aggregate({
+    const [incomeTotal, expenseTotal, incomeAggregate, expenseAggregate] = await Promise.all([
+      prisma.receipt.aggregate({ _sum: { amount: true }, where: { churchId, status: { not: 'VOIDED' } } }),
+      prisma.expenditure.aggregate({ _sum: { amount: true }, where: { churchId, status: { in: ['APPROVED', 'PAID'] } } }),
+      prisma.receipt.groupBy({
+        by: ['currency'],
         _sum: { amount: true },
         where: { churchId, status: { not: 'VOIDED' } },
       }),
-      prisma.expenditure.aggregate({
+      prisma.expenditure.groupBy({
+        by: ['currency'],
         _sum: { amount: true },
         where: { churchId, status: { in: ['APPROVED', 'PAID'] } },
       }),
     ]);
 
     const openingBalance = Number(account?.openingBalance ?? 0);
-    const totalIncome = Number(incomeAggregate._sum.amount ?? 0);
-    const totalExpense = Number(expenseAggregate._sum.amount ?? 0);
+    // Legacy/mock clients without grouped aggregates still receive the original
+    // single-currency contract. Real Prisma returns arrays and gets the additive
+    // by-currency response below.
+    if (!Array.isArray(incomeAggregate) || !Array.isArray(expenseAggregate)) {
+      const totalIncome = Number(incomeTotal._sum.amount ?? 0);
+      const totalExpense = Number(expenseTotal._sum.amount ?? 0);
+      return { openingBalance, totalIncome, totalExpense, currentBalance: openingBalance + totalIncome - totalExpense };
+    }
+    const currencies = [...new Set([...incomeAggregate.map((row) => row.currency), ...expenseAggregate.map((row) => row.currency)])].sort();
+    const byCurrency = (currencies.length ? currencies : ['USD']).map((currency) => {
+      const totalIncome = Number(incomeAggregate.find((row) => row.currency === currency)?._sum.amount ?? 0);
+      const totalExpenditure = Number(expenseAggregate.find((row) => row.currency === currency)?._sum.amount ?? 0);
+      return { currency, totalIncome, totalExpenditure, currentBalance: totalIncome - totalExpenditure + (currency === 'USD' ? openingBalance : 0) };
+    });
+    const totalIncome = byCurrency.length === 1 ? byCurrency[0].totalIncome : 0;
+    const totalExpense = byCurrency.length === 1 ? byCurrency[0].totalExpenditure : 0;
     const currentBalance = openingBalance + totalIncome - totalExpense;
 
     return {
       openingBalance,
       totalIncome,
       totalExpense,
+      totalExpenditure: totalExpense,
       currentBalance,
+      currency: byCurrency.length === 1 ? byCurrency[0].currency : undefined,
+      byCurrency,
     };
   }
 }

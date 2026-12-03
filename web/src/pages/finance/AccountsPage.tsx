@@ -150,7 +150,7 @@ export const AccountsPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader
           title="Chart of accounts"
           subtitle="The ledger accounts every journal entry is posted to."

@@ -7,6 +7,7 @@ import {
   UpdatePastoralCaseDTO,
 } from '../../types';
 import { pastoralCaseRepository } from '../repository';
+import { assertAt } from '@/features/access/service/scope';
 
 type CaseFilters = {
   status?: string;
@@ -19,19 +20,19 @@ type CaseFilters = {
 
 export class PastoralCaseService {
   async list(filters: CaseFilters, user: AuthorizedUser) {
-    this.requirePermission(user, 'pastoral:case:view');
+    await this.requirePermission(user, 'pastoral:case:view');
     return pastoralCaseRepository.listByChurch(user.churchId, filters);
   }
 
   async get(caseId: string, user: AuthorizedUser) {
-    this.requirePermission(user, 'pastoral:case:view');
+    await this.requirePermission(user, 'pastoral:case:view');
     const pastoralCase = await pastoralCaseRepository.findById(caseId, user.churchId);
     if (!pastoralCase) throw new Error('Pastoral case not found');
     return pastoralCase;
   }
 
   async create(data: CreatePastoralCaseDTO, user: AuthorizedUser) {
-    this.requirePermission(user, 'pastoral:case:create');
+    await this.requirePermission(user, 'pastoral:case:create');
     const actorId = this.requirePastoralActor(user);
     await this.assertMemberInChurch(data.memberId, user.churchId, 'Member');
     if (data.assignedPastorId) {
@@ -59,7 +60,7 @@ export class PastoralCaseService {
   }
 
   async update(caseId: string, data: UpdatePastoralCaseDTO, user: AuthorizedUser) {
-    this.requirePermission(user, 'pastoral:case:update');
+    await this.requirePermission(user, 'pastoral:case:update');
     const actorId = this.requirePastoralActor(user);
     const existing = await this.getForMutation(caseId, user);
     if (existing.status === 'CLOSED') {
@@ -90,7 +91,7 @@ export class PastoralCaseService {
   }
 
   async close(caseId: string, resolvedReason: string, user: AuthorizedUser) {
-    this.requirePermission(user, 'pastoral:case:close');
+    await this.requirePermission(user, 'pastoral:case:close');
     const actorId = this.requirePastoralActor(user);
     const existing = await this.getForMutation(caseId, user);
     if (existing.status === 'CLOSED') {
@@ -109,7 +110,7 @@ export class PastoralCaseService {
   }
 
   async addActivity(caseId: string, data: AddCaseActivityDTO, user: AuthorizedUser) {
-    this.requirePermission(user, 'pastoral:case:update');
+    await this.requirePermission(user, 'pastoral:case:update');
     const actorId = this.requirePastoralActor(user);
     const existing = await this.getForMutation(caseId, user);
     if (existing.status === 'CLOSED') {
@@ -131,15 +132,13 @@ export class PastoralCaseService {
   }
 
   async timeline(caseId: string, user: AuthorizedUser) {
-    this.requirePermission(user, 'pastoral:case:view');
+    await this.requirePermission(user, 'pastoral:case:view');
     await this.get(caseId, user);
     return pastoralCaseRepository.getTimeline(caseId, user.churchId);
   }
 
-  private requirePermission(user: AuthorizedUser, permission: string): void {
-    if (!user.permissions.includes(permission)) {
-      throw new Error(`Forbidden: ${permission} permission required`);
-    }
+  private requirePermission(user: AuthorizedUser, permission: string): Promise<void> {
+    return assertAt(user, permission, { type: 'CHURCH', id: user.churchId });
   }
 
   private requirePastoralActor(user: AuthorizedUser): string {

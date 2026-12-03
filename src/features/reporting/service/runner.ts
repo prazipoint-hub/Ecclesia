@@ -2,7 +2,8 @@ import { prisma } from '@/database';
 import type { AuthorizedUser } from '@/types';
 import { attendanceAnalyticsService } from '@/features/events/service/analytics';
 import { ledgerService } from '@/features/accounting/service/ledger';
-import { ForbiddenError, ValidationError } from '@/types/errors';
+import { ValidationError } from '@/types/errors';
+import { assertAt, type Scope } from '@/features/access/service/scope';
 import { REPORT_CATALOG, type CatalogType, type ReportParams } from '../types/saved';
 import { reportingService } from './index';
 import { extraReports } from './extraReports';
@@ -31,6 +32,22 @@ export function resolveDates(params: ReportParams, now = new Date()): { start?: 
 
 export const catalogEntry = (type: string) => REPORT_CATALOG.find((r) => r.type === type);
 
+/**
+ * The report target is authoritative, not a UI filter.  A report without a
+ * narrower target is scoped to the caller's church; hierarchy reports have
+ * their own explicit endpoint because they aggregate descendants.
+ */
+export function reportScope(user: AuthorizedUser, params: ReportParams): Scope {
+  if (params.organizationId) return { type: 'ORGANIZATION', id: params.organizationId };
+  if (params.sectionId) return { type: 'SECTION', id: params.sectionId };
+  if (params.committeeId) return { type: 'COMMITTEE', id: params.committeeId };
+  if (params.miniConferenceId) return { type: 'MINI_CONFERENCE', id: params.miniConferenceId };
+  if (params.circuitId) return { type: 'CIRCUIT', id: params.circuitId };
+  if (params.districtId) return { type: 'DISTRICT', id: params.districtId };
+  if (params.conferenceId) return { type: 'CONFERENCE', id: params.conferenceId };
+  return { type: 'CHURCH', id: user.churchId };
+}
+
 /** Statements come back as sections of rows plus totals; this lays them out as one flat table. */
 function statementRows(statement: Record<string, unknown>): Record<string, unknown>[] {
   const rows: Record<string, unknown>[] = [];
@@ -51,7 +68,10 @@ export class ReportRunner {
   async run(user: AuthorizedUser, reportType: CatalogType, params: ReportParams, format: string, now = new Date()): Promise<RunResult> {
     const entry = catalogEntry(reportType);
     if (!entry) throw new ValidationError(`Unknown report type ${reportType}`);
-    if (!user.permissions.includes(entry.permission)) throw new ForbiddenError(`Forbidden: ${entry.permission} permission required`);
+    // Do not let a flat JWT permission turn an altered report filter into a
+    // cross-scope read. `assertAt` resolves active grants through the target's
+    // hierarchy and keeps the bounded legacy path for existing sessions.
+    await assertAt(user, entry.permission, reportScope(user, params));
 
     const { start, end } = resolveDates(params, now);
     if (entry.needsDates && (!start || !end)) throw new ValidationError('Choose a period, or both a start and an end date');

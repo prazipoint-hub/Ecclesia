@@ -1,11 +1,15 @@
 import { Router } from 'express';
 import { sectionFinanceController } from '../controller';
 import { authenticate } from '@/middleware/auth';
-import { authorize } from '@/middleware/authorization';
+import { authorizeOrScoped as authorize } from '@/middleware/authorization';
 
 const router = Router({ mergeParams: true });
 
 router.use(authenticate);
+
+router.get('/audits', authorize('section_audit:view'), sectionFinanceController.listAudits.bind(sectionFinanceController));
+router.post('/audits', authorize('section_audit:manage'), sectionFinanceController.startAudit.bind(sectionFinanceController));
+router.post('/audits/:auditId/complete', authorize('section_audit:manage'), sectionFinanceController.completeAudit.bind(sectionFinanceController));
 
 /**
  * GET /api/v2/sections/:sectionId/finance/dashboard
@@ -28,6 +32,7 @@ router.post(
   authorize('section_receipt:create'),
   sectionFinanceController.createReceipt.bind(sectionFinanceController)
 );
+router.get('/receipts/:receiptId/print', authorize('section_finance:view'), sectionFinanceController.printReceipt.bind(sectionFinanceController));
 
 /**
  * POST /api/v2/sections/:sectionId/finance/expenditures

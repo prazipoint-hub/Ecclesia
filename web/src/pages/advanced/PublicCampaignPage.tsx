@@ -32,13 +32,13 @@ export const PublicCampaignPage = () => {
         </div>
         {campaign.isLoading && <LoadingBlock label="Loading campaign…" />}
         {campaign.isError && (
-          <div className="space-y-3 rounded-lg bg-white p-5 shadow-lg">
+          <div className="space-y-3 rounded-lg bg-white p-5 shadow-lift">
             <ErrorBlock error={campaign.error} />
             <p className="text-sm text-gray-600">This campaign may have ended or is not public.</p>
           </div>
         )}
         {c && (
-          <article className="overflow-hidden rounded-3xl border border-white/50 bg-white shadow-lg">
+          <article className="overflow-hidden rounded-3xl border border-white/50 bg-white shadow-lift">
             <div className="bg-gradient-to-br from-primary-900 to-primary-700 p-6 text-white sm:p-8">
               <span className="inline-flex rounded-lg bg-white/10 p-3 text-amber-300 ring-1 ring-white/15">
                 <HeartHandshake className="h-7 w-7" />

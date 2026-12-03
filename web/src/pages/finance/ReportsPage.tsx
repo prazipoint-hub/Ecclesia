@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Printer } from 'lucide-react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { FormField } from '@/components/forms/FormField';
+import { FormSelect } from '@/components/forms/FormSelect';
 import { ErrorBlock, LoadingBlock, card, secondaryBtn } from '@/pages/account/shared';
 import { AdminHeader, NoAccess } from '@/pages/admin/adminShared';
 import { apiClient } from '@/utils/api';
@@ -38,7 +39,8 @@ export const FinanceReportsPage = () => {
   const [tab, setTab] = useState<Tab>('trial-balance');
   const [from, setFrom] = useState(`${new Date().getFullYear()}-01-01`);
   const [to, setTo] = useState(today());
-  const params = tab === 'income-statement' ? { from, to } : { asOf: to };
+  const [currency, setCurrency] = useState('USD');
+  const params = tab === 'income-statement' ? { from, to, currency } : { asOf: to, currency };
   const report = useQuery({
     queryKey: ['accounting', 'reports', tab, params],
     enabled: has('finance:view'),
@@ -48,7 +50,7 @@ export const FinanceReportsPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Financial reports" action={<button type="button" className={`${secondaryBtn} inline-flex items-center gap-2 print:hidden`} onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</button>} />
         <FinanceNav />
         {!has('finance:view') ? <NoAccess permission="finance:view" /> : (
@@ -58,12 +60,14 @@ export const FinanceReportsPage = () => {
                 <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t.id ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700'}`}>{t.label}</button>
               ))}
             </div>
-            <div className="grid max-w-md grid-cols-2 gap-3 print:hidden">
+            <div className="grid max-w-xl grid-cols-3 gap-3 print:hidden">
               {tab === 'income-statement' && <FormField type="date" label="From" value={from} onChange={(e) => setFrom(e.target.value)} />}
               <FormField type="date" label={tab === 'income-statement' ? 'To' : 'As of'} value={to} onChange={(e) => setTo(e.target.value)} />
+              <FormSelect label="Currency" value={currency} options={['USD', 'ZWG', 'ZAR'].map((value) => ({ value, label: value }))} onChange={(e) => setCurrency(e.target.value)} />
             </div>
             {report.isLoading ? <LoadingBlock /> : report.error ? <ErrorBlock error={report.error} onRetry={() => void report.refetch()} /> : d && (
               <div className={`${card} space-y-3`}>
+                <p className="text-sm font-semibold text-gray-700">Currency: {d.currency ?? currency}</p>
                 {tab === 'trial-balance' && 'rows' in d && (
                   <>
                     {!d.balanced && <Warning>Out of balance: total debits and credits differ. Contact your accountant before relying on this report.</Warning>}

@@ -105,7 +105,9 @@ describe('new report types', () => {
     const res0 = await run('SECTION_AUDIT_EVIDENCE', ['report:view:section_finance'], { period: 'THIS_YEAR' });
     expect(res0.status).toBe(400); // no section chosen
     prisma.section.findUnique.mockResolvedValue({ churchId: 'other', name: 'X' });
-    expect((await run('SECTION_AUDIT_EVIDENCE', ['report:view:section_finance'], { period: 'THIS_YEAR', sectionId: 's1' })).status).toBe(404);
+    // The scoped report boundary denies an altered foreign section before
+    // evidence is queried, so the caller cannot use this endpoint to probe it.
+    expect((await run('SECTION_AUDIT_EVIDENCE', ['report:view:section_finance'], { period: 'THIS_YEAR', sectionId: 's1' })).status).toBe(403);
     prisma.section.findUnique.mockResolvedValue({ churchId: 'church-1', name: 'Youth' });
     prisma.sectionReceipt.findMany.mockResolvedValue([{ receiptNumber: 'SEC-1', issuedAt: new Date('2026-02-01'), amount: D(20), currency: 'USD', paymentMethod: 'CASH', status: 'ISSUED', issuedBy: 'u9' }]);
     prisma.sectionExpenditure.findMany.mockResolvedValue([

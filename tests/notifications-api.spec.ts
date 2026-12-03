@@ -33,6 +33,15 @@ beforeEach(() => {
   prisma.$transaction.mockImplementation((async (arg: unknown) => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg as unknown[]))) as never);
 });
 
+describe('capabilities', () => {
+  test('reports provider availability without exposing credentials', async () => {
+    expect((await request(app).get('/api/v2/notifications/capabilities')).status).toBe(401);
+    const res = await request(app).get('/api/v2/notifications/capabilities').set(auth({ memberId: null }));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ sms: { available: false, provider: null } });
+  });
+});
+
 describe('preferences', () => {
   test('requires sign-in and a linked member', async () => {
     expect((await request(app).get('/api/v2/notifications/preferences')).status).toBe(401);

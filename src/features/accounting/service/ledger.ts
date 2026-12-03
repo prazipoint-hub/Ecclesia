@@ -16,6 +16,7 @@ export function require(user: AuthorizedUser, permission: string): void {
 }
 
 type LineInput = { accountId: string; debit: number; credit: number; memo?: string; fundId?: string };
+type JournalDimensions = Pick<JournalInput, 'currency' | 'transactionReference' | 'paymentMethod' | 'costCentreId' | 'committeeId' | 'organizationId' | 'circuitId' | 'sectionId'>;
 const SYNC_BATCH = 500;
 
 export class LedgerService {
@@ -66,7 +67,8 @@ export class LedgerService {
     const existing = new Set((await repository.findAccountsByCodes(user.churchId, DEFAULT_CHART.map((a) => a.code))).map((a) => a.code));
     const missing = DEFAULT_CHART.filter((a) => !existing.has(a.code));
     if (missing.length > 0) {
-      await repository.createAccounts(missing.map((a) => ({ id: randomUUID(), churchId: user.churchId, ...a, isSystem: true })));
+      const idsByCode = new Map((await repository.findAccountsByCodes(user.churchId, DEFAULT_CHART.map((a) => a.code))).map((account) => [account.code, account.id]));
+      await repository.createAccounts(missing.map(({ parentCode, ...a }) => ({ id: `system-ledger-${a.code}`, churchId: user.churchId, ...a, parentId: parentCode ? idsByCode.get(parentCode) ?? `system-ledger-${parentCode}` : null, isSystem: true })));
       await this.audit(user, 'LEDGER_CHART_SEEDED', user.churchId, { added: missing.length });
     }
     return { added: missing.length, existing: existing.size };
@@ -138,10 +140,11 @@ export class LedgerService {
 
   async createJournal(user: AuthorizedUser, input: JournalInput) {
     require(user, 'finance:journal:create');
-    await this.validateLines(user.churchId, input.lines);
+    await this.validateLines(user.churchId, input.lines, input.description);
+    await this.validateDimensions(user.churchId, input);
     await this.periodFor(user.churchId, input.postDate);
     const entry = await this.insertEntry(user.churchId, {
-      description: input.description, postDate: input.postDate, source: 'MANUAL', createdBy: user.id, status: 'DRAFT',
+      description: input.description, postDate: input.postDate, source: 'MANUAL', createdBy: user.id, status: 'DRAFT', ...this.dimensions(input),
     }, input.lines);
     await this.audit(user, 'JOURNAL_CREATED', entry.id, { reference: entry.reference });
     return this.entryView(entry);
@@ -152,9 +155,10 @@ export class LedgerService {
     const entry = await this.ownedEntry(user, id);
     if (entry.status !== 'DRAFT') throw new ConflictError('Only draft entries can be edited; reverse a posted entry instead');
     if (entry.createdBy !== user.id) throw new ForbiddenError('Forbidden: only the person who created a draft can change it');
-    await this.validateLines(user.churchId, input.lines);
+    await this.validateLines(user.churchId, input.lines, input.description);
+    await this.validateDimensions(user.churchId, input);
     await this.periodFor(user.churchId, input.postDate);
-    const ok = await repository.replaceLines(id, { description: input.description, postDate: input.postDate }, this.lineRows(input.lines));
+    const ok = await repository.replaceLines(id, { description: input.description, postDate: input.postDate, ...this.dimensions(input) }, this.lineRows(input.lines));
     if (!ok) throw new ConflictError('This entry is no longer a draft');
     return this.entryView((await repository.findEntry(id))!);
   }
@@ -175,10 +179,13 @@ export class LedgerService {
     if (entry.status !== 'DRAFT') throw new ConflictError(`This entry is already ${entry.status.toLowerCase()}`);
     if (entry.createdBy === user.id) throw new ForbiddenError('Forbidden: a different person must approve an entry you prepared');
     const lines = entry.lines.map((l) => ({ accountId: l.accountId, debit: toNumber(l.debit), credit: toNumber(l.credit), fundId: l.fundId ?? undefined }));
-    await this.validateLines(user.churchId, lines);
+    await this.validateLines(user.churchId, lines, entry.description);
     const { periodId } = await this.periodFor(user.churchId, entry.postDate);
-    const claimed = await prisma.journalEntry.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'POSTED', postedBy: user.id, postedAt: new Date(), periodId } });
-    if (claimed.count === 0) throw new ConflictError('This entry was already posted');
+    await prisma.$transaction(async (tx) => {
+      await this.reserveBudgetForExpense(tx, user.churchId, entry.postDate, entry.currency, entry.costCentreId, lines);
+      const claimed = await tx.journalEntry.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'POSTED', postedBy: user.id, postedAt: new Date(), periodId } });
+      if (claimed.count === 0) throw new ConflictError('This entry was already posted');
+    });
     await this.audit(user, 'JOURNAL_POSTED', id, { reference: entry.reference });
     return this.entryView((await repository.findEntry(id))!);
   }
@@ -198,6 +205,7 @@ export class LedgerService {
     const swapped: LineInput[] = entry.lines.map((l) => ({ accountId: l.accountId, debit: toNumber(l.credit), credit: toNumber(l.debit), memo: l.memo ?? undefined, fundId: l.fundId ?? undefined }));
     try {
       return await prisma.$transaction(async (tx) => {
+        await this.releaseBudgetForReversal(tx, churchId, entry);
         const claimed = await tx.journalEntry.updateMany({ where: { id: entry.id, status: 'POSTED' }, data: { status: 'REVERSED' } });
         if (claimed.count === 0) throw new ConflictError('This entry was already reversed');
         const reference = await this.nextReference(churchId, tx);
@@ -243,19 +251,61 @@ export class LedgerService {
     };
   }
 
-  private async validateLines(churchId: string, lines: LineInput[]) {
+  private async validateLines(churchId: string, lines: LineInput[], description?: string) {
     const accountIds = [...new Set(lines.map((l) => l.accountId))];
     const accounts = await repository.findAccountsByIds(churchId, accountIds);
     if (accounts.length !== accountIds.length) throw new ValidationError('One or more accounts do not exist');
     const inactive = accounts.find((a) => !a.isActive);
     if (inactive) throw new ValidationError(`Account ${inactive.code} ${inactive.name} is inactive`);
     const fundIds = [...new Set(lines.map((l) => l.fundId).filter((f): f is string => !!f))];
-    if (fundIds.length && (await repository.findFundsInChurch(churchId, fundIds)).length !== fundIds.length) throw new ValidationError('One or more funds do not exist');
+    if (fundIds.length) {
+      const funds = await prisma.fund.findMany({ where: { churchId, id: { in: fundIds } }, select: { id: true, isActive: true, isRestricted: true, restrictionPurpose: true } });
+      if (funds.length !== fundIds.length) throw new ValidationError('One or more funds do not exist');
+      const inactive = funds.find((fund) => !fund.isActive);
+      if (inactive) throw new ValidationError('An inactive fund cannot be posted');
+      const restricted = funds.find((fund) => fund.isRestricted);
+      if (restricted) {
+        const permitted = restricted.restrictionPurpose?.trim();
+        if (!permitted) throw new ValidationError('Restricted fund has no permitted purpose configured');
+        if (!description?.toLocaleLowerCase().includes(permitted.toLocaleLowerCase())) {
+          throw new ValidationError('Restricted fund may only be posted for its permitted purpose');
+        }
+      }
+    }
 
     const debits = lines.reduce((sum, l) => sum.plus(l.debit), D(0));
     const credits = lines.reduce((sum, l) => sum.plus(l.credit), D(0));
     if (!debits.equals(credits)) throw new ValidationError(`The entry does not balance: debits ${debits.toFixed(2)}, credits ${credits.toFixed(2)}`);
     if (debits.lte(0)) throw new ValidationError('The entry must have a value');
+  }
+
+  private async validateDimensions(churchId: string, input: JournalDimensions) {
+    if (input.costCentreId) {
+      const costCentre = await prisma.costCentre.findUnique({ where: { id: input.costCentreId } });
+      if (!costCentre || costCentre.churchId !== churchId || !costCentre.isActive) throw new ValidationError('Cost centre does not exist or is inactive');
+    }
+    const scopedDimensions = [
+      ['committee', input.committeeId, () => prisma.committee.findUnique({ where: { id: input.committeeId! }, select: { churchId: true } })],
+      ['organization', input.organizationId, () => prisma.organization.findUnique({ where: { id: input.organizationId! }, select: { churchId: true } })],
+      ['section', input.sectionId, () => prisma.section.findUnique({ where: { id: input.sectionId! }, select: { churchId: true } })],
+    ] as const;
+    for (const [name, id, find] of scopedDimensions) {
+      if (!id) continue;
+      const record = await find();
+      if (!record || record.churchId !== churchId) throw new ValidationError(`${name} does not belong to this church`);
+    }
+    if (input.circuitId) {
+      const circuit = await prisma.circuit.findUnique({ where: { id: input.circuitId }, select: { churches: { select: { id: true }, where: { id: churchId }, take: 1 } } });
+      if (!circuit?.churches.length) throw new ValidationError('Circuit does not belong to this church');
+    }
+  }
+
+  private dimensions(input: JournalDimensions) {
+    return {
+      currency: input.currency, transactionReference: input.transactionReference ?? null, paymentMethod: input.paymentMethod ?? null,
+      costCentreId: input.costCentreId ?? null, committeeId: input.committeeId ?? null, organizationId: input.organizationId ?? null,
+      circuitId: input.circuitId ?? null, sectionId: input.sectionId ?? null,
+    };
   }
 
   private lineRows(lines: LineInput[]): Prisma.JournalLineCreateManyEntryInput[] {
@@ -271,19 +321,100 @@ export class LedgerService {
   /** Reference numbers are count-based, so a concurrent insert can collide; the unique index catches it and we retry. */
   private async insertEntry(
     churchId: string,
-    data: { description: string; postDate: Date; source: string; sourceId?: string; createdBy: string; status: string; postedBy?: string; postedAt?: Date; periodId?: string | null },
+    data: { description: string; postDate: Date; source: string; sourceId?: string; createdBy: string; status: string; postedBy?: string; postedAt?: Date; periodId?: string | null } & Partial<ReturnType<LedgerService['dimensions']>>,
     lines: LineInput[]
   ): Promise<EntryRecord> {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await repository.createEntry(
-          { churchId, reference: await this.nextReference(churchId), sourceId: data.sourceId ?? null, ...data },
-          this.lineRows(lines)
-        );
+        // Drafts do not consume a budget. Keep their existing repository path so
+        // draft creation remains lightweight and does not reserve spending early.
+        if (data.status !== 'POSTED') {
+          return await repository.createEntry(
+            { churchId, reference: await this.nextReference(churchId), sourceId: data.sourceId ?? null, ...data },
+            this.lineRows(lines),
+          );
+        }
+        const created = await prisma.$transaction(async (tx) => {
+          if (data.status === 'POSTED') await this.reserveBudgetForExpense(tx, churchId, data.postDate, data.currency ?? 'USD', data.costCentreId ?? null, lines);
+          const reference = await this.nextReference(churchId, tx);
+          return tx.journalEntry.create({
+            data: { churchId, reference, sourceId: data.sourceId ?? null, ...data, lines: { createMany: { data: this.lineRows(lines) } } },
+            include: { lines: { include: { account: { select: { code: true, name: true, type: true } } }, orderBy: { id: 'asc' } } },
+          });
+        });
+        return created;
       } catch (error) {
         const collision = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && String(error.meta?.target).includes('reference');
         if (!collision || attempt >= 4) throw error;
       }
+    }
+  }
+
+  /**
+   * A budget is a hard ceiling once it has been approved.  The compare-and-set
+   * update is deliberately inside the journal transaction: concurrent postings
+   * cannot both consume the same remaining amount.
+   */
+  private async reserveBudgetForExpense(
+    tx: Prisma.TransactionClient,
+    churchId: string,
+    postDate: Date,
+    currency: string,
+    costCentreId: string | null,
+    lines: LineInput[],
+  ) {
+    const accountIds = [...new Set(lines.filter((line) => line.debit > 0).map((line) => line.accountId))];
+    if (!accountIds.length) return;
+    const accounts = await tx.ledgerAccount.findMany({ where: { churchId, id: { in: accountIds }, type: 'EXPENSE' }, select: { id: true } });
+    const expenseIds = new Set(accounts.map((account) => account.id));
+    const expenseLines = lines.filter((line) => expenseIds.has(line.accountId) && line.debit > 0);
+    if (!expenseLines.length) return;
+
+    const fiscalYear = postDate.getUTCFullYear();
+    const [budget, existingBudget] = await Promise.all([
+      tx.budget.findFirst({ where: { churchId, fiscalYear, currency, status: 'APPROVED' }, include: { items: true } }),
+      tx.budget.findFirst({ where: { churchId, fiscalYear }, select: { id: true, status: true, currency: true } }),
+    ]);
+    if (!budget) {
+      if (existingBudget && existingBudget.status !== 'APPROVED') throw new ValidationError(`The ${fiscalYear} budget is not approved`);
+      if (existingBudget) throw new ValidationError(`No approved ${currency} budget exists for ${fiscalYear}`);
+      return; // Existing installations may operate without a budget; no limit was approved to enforce.
+    }
+
+    const required = new Map<string, Prisma.Decimal>();
+    for (const line of expenseLines) {
+      const item = budget.items.find((candidate) =>
+        candidate.accountId === line.accountId
+        && (!candidate.fundId || candidate.fundId === (line.fundId ?? null))
+        && (!candidate.costCentreId || candidate.costCentreId === costCentreId),
+      );
+      if (!item) throw new ValidationError('This expense account, fund, or cost centre is not included in the approved budget');
+      required.set(item.id, (required.get(item.id) ?? D(0)).plus(line.debit));
+    }
+    for (const [itemId, amount] of required) {
+      const item = budget.items.find((candidate) => candidate.id === itemId)!;
+      const remainingThreshold = D(item.amount).minus(amount);
+      const claimed = await tx.budgetItem.updateMany({
+        where: { id: itemId, consumedAmount: { lte: remainingThreshold } },
+        data: { consumedAmount: { increment: amount } },
+      });
+      if (claimed.count !== 1) throw new ConflictError('This posting would exceed the approved budget');
+    }
+  }
+
+  /** Reversals release only the budget capacity which was previously reserved. */
+  private async releaseBudgetForReversal(tx: Prisma.TransactionClient, churchId: string, entry: EntryRecord) {
+    const expenseAccountIds = entry.lines.filter((line) => line.debit.gt(0) && line.account.type === 'EXPENSE').map((line) => line.accountId);
+    if (!expenseAccountIds.length) return;
+    const budget = await tx.budget.findFirst({
+      where: { churchId, fiscalYear: entry.postDate.getUTCFullYear(), currency: entry.currency, status: 'APPROVED' },
+      include: { items: true },
+    });
+    if (!budget) return;
+    for (const line of entry.lines.filter((candidate) => candidate.debit.gt(0) && candidate.account.type === 'EXPENSE')) {
+      const item = budget.items.find((candidate) => candidate.accountId === line.accountId && candidate.fundId === line.fundId && candidate.costCentreId === entry.costCentreId);
+      if (!item) continue;
+      await tx.budgetItem.updateMany({ where: { id: item.id, consumedAmount: { gte: line.debit } }, data: { consumedAmount: { decrement: line.debit } } });
     }
   }
 
@@ -296,6 +427,7 @@ export class LedgerService {
   private entryView(e: EntryRecord) {
     return {
       id: e.id, reference: e.reference, description: e.description, postDate: e.postDate, status: e.status, source: e.source, sourceId: e.sourceId,
+      currency: e.currency, transactionReference: e.transactionReference, paymentMethod: e.paymentMethod, costCentreId: e.costCentreId, committeeId: e.committeeId, organizationId: e.organizationId, circuitId: e.circuitId, sectionId: e.sectionId,
       reversesEntryId: e.reversesEntryId, reversalReason: e.reversalReason, createdBy: e.createdBy, postedBy: e.postedBy, postedAt: e.postedAt,
       lines: e.lines.map((l) => ({ id: l.id, accountId: l.accountId, accountCode: l.account.code, accountName: l.account.name, debit: toNumber(l.debit), credit: toNumber(l.credit), memo: l.memo, fundId: l.fundId })),
     };
@@ -411,7 +543,7 @@ export class LedgerService {
           const date = exp.paidAt!;
           const { periodId } = await this.periodFor(user.churchId, date);
           await this.insertEntry(user.churchId, {
-            description: `Expenditure: ${exp.purpose}`.slice(0, 300), postDate: date, source: 'EXPENDITURE', sourceId: exp.id, createdBy: user.id, status: 'POSTED', postedBy: user.id, postedAt: new Date(), periodId,
+            description: `Expenditure: ${exp.purpose}`.slice(0, 300), postDate: date, source: 'EXPENDITURE', sourceId: exp.id, createdBy: user.id, status: 'POSTED', postedBy: user.id, postedAt: new Date(), periodId, currency: exp.currency,
           }, [
             { accountId: account(expenseAccountForCategory(exp.category)).id, debit: toNumber(exp.amount), credit: 0, fundId: exp.fundId },
             { accountId: account('1100').id, debit: 0, credit: toNumber(exp.amount), fundId: exp.fundId, memo: 'Paid from bank; adjust with a journal if paid in cash' },
@@ -439,8 +571,8 @@ export class LedgerService {
 
   // =================================================================== reports
 
-  private async sums(churchId: string, range: { from?: Date; to?: Date }) {
-    const [accounts, sums] = await Promise.all([repository.listAccounts(churchId), repository.sumsByAccount(churchId, range)]);
+  private async sums(churchId: string, range: { from?: Date; to?: Date }, currency = 'USD') {
+    const [accounts, sums] = await Promise.all([repository.listAccounts(churchId), repository.sumsByAccount(churchId, range, currency)]);
     const totals = new Map(sums.map((s) => [s.accountId, s._sum]));
     return accounts.map((a) => {
       const debit = D(totals.get(a.id)?.debit ?? 0);
@@ -449,9 +581,9 @@ export class LedgerService {
     });
   }
 
-  async trialBalance(user: AuthorizedUser, asOf?: Date) {
+  async trialBalance(user: AuthorizedUser, asOf?: Date, currency = 'USD') {
     require(user, 'finance:view');
-    const rows = (await this.sums(user.churchId, { to: asOf ? endOfDay(asOf) : undefined }))
+    const rows = (await this.sums(user.churchId, { to: asOf ? endOfDay(asOf) : undefined }, currency))
       .filter((r) => !r.debit.isZero() || !r.credit.isZero())
       .map((r) => {
         const net = r.debit.minus(r.credit);
@@ -460,7 +592,7 @@ export class LedgerService {
     const debit = rows.reduce((s, r) => s.plus(r.debit), D(0));
     const credit = rows.reduce((s, r) => s.plus(r.credit), D(0));
     return {
-      asOf: asOf ?? null,
+      asOf: asOf ?? null, currency,
       rows: rows.map((r) => ({ accountId: r.account.id, code: r.account.code, name: r.account.name, type: r.account.type, debit: toNumber(r.debit), credit: toNumber(r.credit) })),
       totalDebit: toNumber(debit),
       totalCredit: toNumber(credit),
@@ -468,17 +600,17 @@ export class LedgerService {
     };
   }
 
-  async incomeStatement(user: AuthorizedUser, from?: Date, to?: Date) {
+  async incomeStatement(user: AuthorizedUser, from?: Date, to?: Date, currency = 'USD') {
     require(user, 'finance:view');
-    const rows = await this.sums(user.churchId, { from: from ? startOfDay(from) : undefined, to: to ? endOfDay(to) : undefined });
+    const rows = await this.sums(user.churchId, { from: from ? startOfDay(from) : undefined, to: to ? endOfDay(to) : undefined }, currency);
     const section = (type: string) => rows.filter((r) => r.account.type === type && !r.balance.isZero()).map((r) => ({ accountId: r.account.id, code: r.account.code, name: r.account.name, amount: toNumber(r.balance) }));
     const sum = (type: string) => rows.filter((r) => r.account.type === type).reduce((s, r) => s.plus(r.balance), D(0));
-    return { from: from ?? null, to: to ?? null, revenue: section('REVENUE'), expenses: section('EXPENSE'), totalRevenue: toNumber(sum('REVENUE')), totalExpenses: toNumber(sum('EXPENSE')), netSurplus: toNumber(sum('REVENUE').minus(sum('EXPENSE'))) };
+    return { from: from ?? null, to: to ?? null, currency, revenue: section('REVENUE'), expenses: section('EXPENSE'), totalRevenue: toNumber(sum('REVENUE')), totalExpenses: toNumber(sum('EXPENSE')), netSurplus: toNumber(sum('REVENUE').minus(sum('EXPENSE'))) };
   }
 
-  async balanceSheet(user: AuthorizedUser, asOf?: Date) {
+  async balanceSheet(user: AuthorizedUser, asOf?: Date, currency = 'USD') {
     require(user, 'finance:view');
-    const rows = await this.sums(user.churchId, { to: asOf ? endOfDay(asOf) : undefined });
+    const rows = await this.sums(user.churchId, { to: asOf ? endOfDay(asOf) : undefined }, currency);
     const section = (type: string) => rows.filter((r) => r.account.type === type && !r.balance.isZero()).map((r) => ({ accountId: r.account.id, code: r.account.code, name: r.account.name, amount: toNumber(r.balance) }));
     const total = (type: string) => rows.filter((r) => r.account.type === type).reduce((s, r) => s.plus(r.balance), D(0));
     // Surplus not yet closed into equity still belongs on the equity side.
@@ -486,7 +618,7 @@ export class LedgerService {
     const assets = total('ASSET');
     const liabilitiesAndEquity = total('LIABILITY').plus(total('EQUITY')).plus(surplus);
     return {
-      asOf: asOf ?? null, assets: section('ASSET'), liabilities: section('LIABILITY'), equity: section('EQUITY'), currentSurplus: toNumber(surplus),
+      asOf: asOf ?? null, currency, assets: section('ASSET'), liabilities: section('LIABILITY'), equity: section('EQUITY'), currentSurplus: toNumber(surplus),
       totalAssets: toNumber(assets), totalLiabilities: toNumber(total('LIABILITY')), totalEquity: toNumber(total('EQUITY').plus(surplus)), balanced: assets.equals(liabilitiesAndEquity),
     };
   }

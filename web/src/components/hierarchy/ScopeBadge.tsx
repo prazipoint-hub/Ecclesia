@@ -6,22 +6,22 @@ export const ScopeBadge = ({ type }: { type: OrganizationUnit['type'] }) => {
   const labels: Record<OrganizationUnit['type'], { label: string; className: string; icon: ReactNode }> = {
     CONFERENCE: {
       label: 'Conference',
-      className: 'bg-violet-100 text-violet-700',
+      className: 'bg-primary-100 text-primary-800',
       icon: <Landmark className="h-3.5 w-3.5" />,
     },
     DISTRICT: {
       label: 'District',
-      className: 'bg-emerald-100 text-emerald-700',
+      className: 'bg-primary-50 text-primary-700',
       icon: <Building2 className="h-3.5 w-3.5" />,
     },
     CIRCUIT: {
       label: 'Circuit',
-      className: 'bg-sky-100 text-sky-700',
+      className: 'bg-blue-100 text-blue-700',
       icon: <ShieldCheck className="h-3.5 w-3.5" />,
     },
     SECTION: {
       label: 'Section',
-      className: 'bg-amber-100 text-amber-700',
+      className: 'bg-gray-100 text-gray-700',
       icon: <Users className="h-3.5 w-3.5" />,
     },
   };

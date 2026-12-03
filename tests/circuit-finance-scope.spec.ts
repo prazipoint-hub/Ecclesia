@@ -30,7 +30,7 @@ beforeEach(() => {
   prisma.scopedRoleAssignment.findMany.mockResolvedValue([]);
   prisma.circuit.findUnique.mockImplementation((async ({ where }: { where: { id: string } }) => ({ id: where.id, districtId: null })) as never);
   prisma.circuitFinancialAccount.findUnique.mockResolvedValue({ openingBalance: 0 });
-  for (const m of [prisma.circuitReceipt, prisma.circuitExpenditure]) { m.aggregate.mockResolvedValue({ _sum: { amount: 0 } }); m.findMany.mockResolvedValue([]); m.count.mockResolvedValue(0); }
+  for (const m of [prisma.circuitReceipt, prisma.circuitExpenditure]) { m.aggregate.mockResolvedValue({ _sum: { amount: 0 } }); m.groupBy.mockResolvedValue([]); m.findMany.mockResolvedValue([]); m.count.mockResolvedValue(0); }
 });
 
 describe('circuit finance is bound to the caller’s circuit', () => {
@@ -56,5 +56,12 @@ describe('circuit finance is bound to the caller’s circuit', () => {
 
   test('no token permission and no grant is refused at the route', async () => {
     expect((await request(app).get(`/api/v2/circuits/${MINE}/dashboard`).set(as())).status).toBe(403);
+  });
+
+  test('dashboard summary keeps currencies separate', async () => {
+    prisma.circuitReceipt.groupBy.mockResolvedValue([{ currency: 'USD', _sum: { amount: 20 } }, { currency: 'ZWG', _sum: { amount: 30 } }]);
+    prisma.circuitExpenditure.groupBy.mockResolvedValue([{ currency: 'USD', _sum: { amount: 5 } }]);
+    const res = await request(app).get(`/api/v2/circuits/${MINE}/dashboard`).set(as('circuit_finance:view'));
+    expect(res.body.summary.byCurrency).toEqual(expect.arrayContaining([{ currency: 'USD', income: 20, expenditure: 5, net: 15 }, { currency: 'ZWG', income: 30, expenditure: 0, net: 30 }]));
   });
 });

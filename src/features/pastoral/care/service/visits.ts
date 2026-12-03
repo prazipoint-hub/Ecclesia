@@ -6,20 +6,20 @@ import { actorOf, audit, caseInChurch, memberInChurch, require } from './common'
 
 export class PastoralVisitService {
   async list(user: AuthorizedUser, query: { memberId?: string; caseId?: string; skip: number; take: number }) {
-    require(user, 'pastoral:visit:view');
+    await require(user, 'pastoral:visit:view');
     const where = { churchId: user.churchId, ...(query.memberId ? { memberId: query.memberId } : {}), ...(query.caseId ? { caseId: query.caseId } : {}) };
     return repository.listVisits(where, query);
   }
 
   async get(user: AuthorizedUser, id: string) {
-    require(user, 'pastoral:visit:view');
+    await require(user, 'pastoral:visit:view');
     const visit = await repository.findVisit(user.churchId, id);
     if (!visit) throw new NotFoundError('Visit');
     return visit;
   }
 
   async create(user: AuthorizedUser, input: CreateVisitInput) {
-    require(user, 'pastoral:visit:create');
+    await require(user, 'pastoral:visit:create');
     const actor = actorOf(user);
     await memberInChurch(user, input.memberId);
     if (input.caseId) {
@@ -40,7 +40,7 @@ export class PastoralVisitService {
   }
 
   async update(user: AuthorizedUser, id: string, input: UpdateVisitInput) {
-    require(user, 'pastoral:visit:update');
+    await require(user, 'pastoral:visit:update');
     actorOf(user);
     const visit = await repository.findVisit(user.churchId, id);
     if (!visit) throw new NotFoundError('Visit');

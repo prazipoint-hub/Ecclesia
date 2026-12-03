@@ -187,7 +187,7 @@ export class DepositService {
       pendingCash: fix(pending), pendingSessions,
       depositsVerified: fix(verified), depositsAwaitingVerification: fix(awaiting),
       undepositedCash: fix(undeposited),
-      note: 'Fund balances use the finance dashboard rule (received minus approved/paid spending) and add all currencies together; read them with care in multi-currency churches. Cash figures: cash receipts only; mobile money and bank receipts are reconciled separately. A negative undeposited figure means deposits exceed approved cash sessions and should be investigated.',
+      note: 'Fund balances and cash figures remain separated by currency. Cash figures include cash receipts only; mobile money and bank receipts are reconciled separately. A negative undeposited figure means deposits exceed approved cash sessions and should be investigated.',
     };
   }
 

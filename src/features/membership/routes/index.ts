@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { membershipController } from '../controller';
 import { authenticate } from '@/middleware/auth';
-import { authorize } from '@/middleware/authorization';
+import { authorizeOrScoped } from '@/middleware/authorization';
 
 const router = Router();
 
@@ -14,7 +14,7 @@ router.use(authenticate);
  */
 router.post(
   '/status-changes/request',
-  authorize('membership:status:request'),
+  authorizeOrScoped('membership:status:request'),
   membershipController.requestStatusChange.bind(membershipController)
 );
 
@@ -25,7 +25,7 @@ router.post(
  */
 router.get(
   '/status-changes/pending',
-  authorize('membership:status:approve'),
+  authorizeOrScoped('membership:status:approve'),
   membershipController.listPendingRequests.bind(membershipController)
 );
 
@@ -42,7 +42,7 @@ router.get('/status-changes/:id', membershipController.getStatusChangeRequest.bi
  */
 router.post(
   '/status-changes/:id/approve',
-  authorize('membership:status:approve'),
+  authorizeOrScoped('membership:status:approve'),
   membershipController.approveStatusChange.bind(membershipController)
 );
 
@@ -54,7 +54,7 @@ router.post(
  */
 router.post(
   '/status-changes/:id/reject',
-  authorize('membership:status:approve'),
+  authorizeOrScoped('membership:status:approve'),
   membershipController.rejectStatusChange.bind(membershipController)
 );
 

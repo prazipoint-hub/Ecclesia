@@ -6,6 +6,7 @@ import { Button } from '@/components/common/Button';
 import { RoleContextSwitcher } from '@/components/auth/RoleContextSwitcher';
 import { ArrowRight, Briefcase } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 
 const roleRoutes: Record<string, string> = {
   'DISTRICT_LEADER': '/district',
@@ -33,11 +34,8 @@ export const RoleDashboard = () => {
   return (
     <MainLayout>
       <div className="mx-auto max-w-6xl space-y-6">
-        <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-medium text-gray-900">Welcome, {user.firstName} {user.lastName}</h1>
-              <p className="mt-2 text-gray-600">
+        <PageHeader title={`Welcome, ${user.firstName} ${user.lastName}`} eyebrow="Your workspace" actions={isMultiRoleUser() ? <RoleContextSwitcher /> : undefined}>
+              <p className="page-description">
                 {currentContext ? (
                   <>
                     You are logged in as <span className="font-medium">{currentContext.role}</span> for{' '}
@@ -47,15 +45,12 @@ export const RoleDashboard = () => {
                   'No active role assigned'
                 )}
               </p>
-            </div>
-            {isMultiRoleUser() && <RoleContextSwitcher />}
-          </div>
-        </div>
+        </PageHeader>
 
         {isMultiRoleUser() && (
           <div className="grid gap-6">
             <div>
-              <h2 className="mb-4 text-xl font-medium text-gray-900">Your Roles & Dashboards</h2>
+              <SectionHeading title="Your appointments and dashboards" description="Switch context without signing in again." />
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {getAllContexts().map((context) => {
                   const isActive = currentContextId === context.roleId;

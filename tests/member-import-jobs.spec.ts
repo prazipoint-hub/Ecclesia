@@ -207,6 +207,7 @@ describe('decisions, tenancy and confirm', () => {
     expect(prisma.organizationMembership.createMany.mock.calls[0][0].data).toEqual([{ organizationId: 'o1', memberId: 'mA' }, { organizationId: 'o2', memberId: 'mA' }]);
     expect(prisma.memberImportRow.update.mock.calls.map((c) => c[0].data)).toEqual([{ status: 'IMPORTED', memberId: 'mA' }, { status: 'IMPORTED', memberId: 'mB' }]);
     expect(res.body).toMatchObject({ status: 'COMPLETED', reconciles: true, remaining: 0, counts: { totalRows: 3, imported: 2, rejected: 1 } });
+    expect(res.body.counts).toMatchObject({ uploaded: 3, successful: 2, requiringCorrection: 1, duplicates: 0 });
     // One person, two organisations: still one member record.
     expect(prisma.member.create).toHaveBeenCalledTimes(2);
     expect(prisma.auditLog.create.mock.calls.map((c) => c[0].data.action)).toContain('MEMBER_IMPORT_FINISHED');

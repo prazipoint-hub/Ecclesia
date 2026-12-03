@@ -14,7 +14,7 @@ export class BudgetService {
   async list(user: AuthorizedUser) {
     require(user, 'finance:view');
     return (await repository.listBudgets(user.churchId)).map((b) => ({
-      id: b.id, name: b.name, fiscalYear: b.fiscalYear, status: b.status, itemCount: b._count.items, approvedAt: b.approvedAt,
+      id: b.id, name: b.name, fiscalYear: b.fiscalYear, currency: b.currency, status: b.status, itemCount: b._count.items, approvedAt: b.approvedAt,
     }));
   }
 
@@ -28,8 +28,8 @@ export class BudgetService {
     await this.validateItems(user.churchId, input.items);
     try {
       const budget = await repository.createBudget(
-        { churchId: user.churchId, name: input.name, fiscalYear: input.fiscalYear, createdBy: user.id },
-        input.items.map((i) => ({ accountId: i.accountId, fundId: i.fundId ?? null, amount: D(i.amount) }))
+        { churchId: user.churchId, name: input.name, fiscalYear: input.fiscalYear, currency: input.currency, createdBy: user.id },
+        input.items.map((i) => ({ accountId: i.accountId, fundId: i.fundId ?? null, costCentreId: i.costCentreId ?? null, amount: D(i.amount) }))
       );
       await this.audit(user, 'BUDGET_CREATED', budget.id, { name: input.name, fiscalYear: input.fiscalYear });
       return this.load(user, budget.id);
@@ -46,8 +46,8 @@ export class BudgetService {
     try {
       const ok = await repository.replaceBudget(
         id,
-        { ...(input.name !== undefined && { name: input.name }), ...(input.fiscalYear !== undefined && { fiscalYear: input.fiscalYear }) },
-        input.items?.map((i) => ({ accountId: i.accountId, fundId: i.fundId ?? null, amount: D(i.amount) }))
+        { ...(input.name !== undefined && { name: input.name }), ...(input.fiscalYear !== undefined && { fiscalYear: input.fiscalYear }), ...(input.currency !== undefined && { currency: input.currency }) },
+        input.items?.map((i) => ({ accountId: i.accountId, fundId: i.fundId ?? null, costCentreId: i.costCentreId ?? null, amount: D(i.amount) }))
       );
       if (!ok) throw new ConflictError('This budget is no longer a draft');
     } catch (error) {
@@ -81,25 +81,30 @@ export class BudgetService {
     const budget = await this.owned(user, id);
     const from = startOfDay(new Date(Date.UTC(budget.fiscalYear, 0, 1)));
     const to = endOfDay(new Date(Date.UTC(budget.fiscalYear, 11, 31)));
-    const sums = await repository.sumsByAccountAndFund(user.churchId, from, to);
+    const sums = await repository.sumsByAccountAndFund(user.churchId, from, to, budget.currency);
 
     const items = budget.items.map((item) => {
-      const relevant = sums.filter((s) => s.accountId === item.accountId && (item.fundId ? s.fundId === item.fundId : true));
-      const debit = relevant.reduce((sum, s) => sum.plus(s._sum.debit ?? 0), D(0));
-      const credit = relevant.reduce((sum, s) => sum.plus(s._sum.credit ?? 0), D(0));
+      const relevant = sums.filter((s) => s.accountId === item.accountId
+        && (!item.fundId || s.fundId === item.fundId)
+        && (!item.costCentreId || s.entry.costCentreId === item.costCentreId));
+      const debit = relevant.reduce((sum, s) => sum.plus(s.debit ?? 0), D(0));
+      const credit = relevant.reduce((sum, s) => sum.plus(s.credit ?? 0), D(0));
       const actual = naturalBalance(item.account.type, debit, credit);
       const planned = D(item.amount);
+      // Expense allocations are enforced against the atomically maintained consumed amount.
+      // For revenue targets, actual recognised income is the meaningful progress figure.
+      const consumed = item.account.type === 'EXPENSE' ? D(item.consumedAmount) : actual;
       return {
         id: item.id, accountId: item.accountId, accountCode: item.account.code, accountName: item.account.name, type: item.account.type, fundId: item.fundId,
-        budgeted: toNumber(planned), actual: toNumber(actual),
+        budgeted: toNumber(planned), actual: toNumber(actual), consumed: toNumber(consumed), remaining: toNumber(planned.minus(consumed)),
         // Positive variance is good news: more income than planned, or less spent than planned.
         variance: toNumber(item.account.type === 'REVENUE' ? actual.minus(planned) : planned.minus(actual)),
-        percentUsed: planned.isZero() ? 0 : Number(actual.div(planned).times(100).toFixed(1)),
+        percentUsed: planned.isZero() ? 0 : Number(consumed.div(planned).times(100).toFixed(1)),
       };
     });
     const total = (type: string, field: 'budgeted' | 'actual') => items.filter((i) => i.type === type).reduce((sum, i) => sum.plus(i[field]), D(0));
     return {
-      budget: { id: budget.id, name: budget.name, fiscalYear: budget.fiscalYear, status: budget.status },
+      budget: { id: budget.id, name: budget.name, fiscalYear: budget.fiscalYear, currency: budget.currency, status: budget.status },
       items,
       totals: {
         revenueBudgeted: toNumber(total('REVENUE', 'budgeted')), revenueActual: toNumber(total('REVENUE', 'actual')),
@@ -133,6 +138,11 @@ export class BudgetService {
     }
     const fundIds = [...new Set(items.map((i) => i.fundId).filter((f): f is string => !!f))];
     if (fundIds.length && (await repository.findFundsInChurch(churchId, fundIds)).length !== fundIds.length) throw new ValidationError('One or more funds do not exist');
+    const costCentreIds = [...new Set(items.map((i) => i.costCentreId).filter((c): c is string => !!c))];
+    if (costCentreIds.length) {
+      const centres = await prisma.costCentre.findMany({ where: { churchId, id: { in: costCentreIds }, isActive: true }, select: { id: true } });
+      if (centres.length !== costCentreIds.length) throw new ValidationError('One or more cost centres do not exist or are inactive');
+    }
   }
 
   private duplicateName(error: unknown): unknown {
@@ -152,8 +162,8 @@ export class BudgetService {
 
   private view(b: NonNullable<Awaited<ReturnType<typeof repository.findBudget>>>) {
     return {
-      id: b.id, name: b.name, fiscalYear: b.fiscalYear, status: b.status, createdBy: b.createdBy, approvedBy: b.approvedBy, approvedAt: b.approvedAt,
-      items: b.items.map((i) => ({ id: i.id, accountId: i.accountId, accountCode: i.account.code, accountName: i.account.name, type: i.account.type, fundId: i.fundId, amount: toNumber(i.amount) })),
+      id: b.id, name: b.name, fiscalYear: b.fiscalYear, currency: b.currency, status: b.status, createdBy: b.createdBy, approvedBy: b.approvedBy, approvedAt: b.approvedAt,
+      items: b.items.map((i) => ({ id: i.id, accountId: i.accountId, accountCode: i.account.code, accountName: i.account.name, type: i.account.type, fundId: i.fundId, costCentreId: i.costCentreId, amount: toNumber(i.amount), consumedAmount: toNumber(i.consumedAmount) })),
     };
   }
 

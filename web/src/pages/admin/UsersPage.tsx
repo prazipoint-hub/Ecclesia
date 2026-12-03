@@ -114,7 +114,7 @@ export const UsersPage = () => {
         {users.data && users.data.items.length > 0 && (
           <ul className="space-y-2">
             {users.data.items.map((u) => (
-              <li key={u.id} className={`${card} transition-shadow hover:shadow-lg`}>
+              <li key={u.id} className={`${card} transition-shadow hover:shadow-lift`}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="font-medium text-gray-900">{u.name ?? u.email}{u.disabled && <span className="ml-2 rounded bg-red-100 px-2 py-0.5 text-xs text-red-700">Switched off</span>}</p>

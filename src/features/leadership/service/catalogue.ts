@@ -70,7 +70,8 @@ const need = (user: AuthorizedUser, permission: string) => {
 export class CatalogueService {
   /** Idempotent: adds missing definitions, never touches existing rows (so mappings and edits survive). */
   async ensure(churchId: string) {
-    const existing = new Set((await prisma.positionDefinition.findMany({ where: { churchId }, select: { code: true } })).map((p) => p.code));
+    const rows = await prisma.positionDefinition.findMany({ where: { churchId }, select: { code: true } });
+    const existing = new Set((rows ?? []).map((p) => p.code));
     const missing = CATALOGUE.filter((p) => !existing.has(p.code));
     if (missing.length) {
       await prisma.positionDefinition.createMany({ data: missing.map((p) => ({ churchId, code: p.code, name: p.name, groupName: p.groupName, scopeKind: p.scopeKind, aliases: p.aliases.length ? JSON.stringify(p.aliases) : null })), skipDuplicates: true });

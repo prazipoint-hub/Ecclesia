@@ -5,6 +5,10 @@ import { AuthRequest } from '@/types';
 import { handleError } from '@/utils/errorHandler';
 
 export class CircuitFinanceController {
+  async printReceipt(req: AuthRequest, res: Response): Promise<void> {
+    try { res.json(await circuitFinanceService.receiptForPrint(req.params.circuitId, req.params.receiptId, req.user!)); } catch (error) { handleError(error, res); }
+  }
+
   async getDashboard(req: AuthRequest, res: Response): Promise<void> {
     try {
       const { circuitId } = req.params;

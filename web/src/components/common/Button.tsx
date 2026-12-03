@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
+type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'danger' | 'ghost';
 type ButtonSize = 'sm' | 'md' | 'lg';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -12,17 +12,18 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantStyles: Record<ButtonVariant, string> = {
   primary:
-    'bg-primary-600 text-white shadow-sm hover:bg-primary-700 hover:shadow-md disabled:bg-gray-300',
+    'border border-primary-700 bg-primary-700 text-white shadow-sm hover:border-primary-800 hover:bg-primary-800 hover:-translate-y-px disabled:border-gray-300 disabled:bg-gray-300 disabled:transform-none',
   secondary:
-    'border border-gray-200 bg-white text-gray-800 shadow-sm hover:border-primary-200 hover:bg-primary-50 disabled:bg-gray-100',
-  danger: 'bg-red-600 text-white hover:bg-red-700 disabled:bg-gray-300',
-  ghost: 'bg-transparent text-gray-700 hover:bg-gray-100 disabled:text-gray-400',
+    'border border-gray-300 bg-white text-primary-700 shadow-sm hover:border-primary-300 hover:bg-primary-50 hover:-translate-y-px disabled:bg-gray-100 disabled:transform-none',
+  tertiary: 'border border-transparent bg-transparent text-primary-700 hover:bg-primary-50',
+  danger: 'border border-red-600 bg-red-600 text-white hover:border-red-700 hover:bg-red-700 disabled:border-gray-300 disabled:bg-gray-300',
+  ghost: 'border border-transparent bg-transparent text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:text-gray-400',
 };
 
 const sizeStyles: Record<ButtonSize, string> = {
-  sm: 'min-h-9 px-3 py-1.5 text-sm',
-  md: 'h-9 px-4 py-2 text-sm',
-  lg: 'min-h-12 px-6 py-3 text-base',
+  sm: 'min-h-9 px-3 py-1.5 text-xs',
+  md: 'h-[42px] px-4 py-2 text-sm',
+  lg: 'min-h-11 px-5 py-2.5 text-sm',
 };
 
 export const Button = ({
@@ -34,7 +35,7 @@ export const Button = ({
   ...props
 }: ButtonProps) => (
   <button
-    className={`inline-flex items-center justify-center gap-2 rounded-md font-medium transition-all disabled:cursor-not-allowed ${
+    className={`inline-flex items-center justify-center gap-2 rounded-[10px] font-semibold transition-all duration-200 ease-product focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed ${
       variantStyles[variant]
     } ${sizeStyles[size]}`}
     disabled={disabled || isLoading}

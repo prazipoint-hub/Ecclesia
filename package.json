@@ -16,7 +16,10 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:demo": "tsx prisma/demoSeed.ts",
     "db:studio": "prisma studio",
+    "db:rehearsal:snapshot": "tsx scripts/migration-rehearsal-snapshot.ts",
+    "db:rehearsal:compare": "tsx scripts/migration-rehearsal-compare.ts",
     "prisma:generate": "prisma generate",
     "lint": "eslint src --ext .ts",
     "format": "prettier --write src"

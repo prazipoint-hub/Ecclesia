@@ -13,7 +13,7 @@ const view = (u: UserRecord) => ({
   twoFactorEnabled: Boolean(u.twoFactorSecret?.isEnabled),
   lastSignInAt: u.sessions[0]?.createdAt ?? null,
   disabled: u.disabledAt !== null, disabledAt: u.disabledAt, disabledReason: u.disabledReason,
-  roles: (u.member?.leadershipAssignments ?? []).map((a) => ({ assignmentId: a.id, roleId: a.role.id, role: a.role.name, position: a.position, since: a.startDate })),
+  roles: (u.member?.appointments ?? []).flatMap((a) => a.position.mappedRoleId ? [{ assignmentId: a.id, roleId: a.position.mappedRoleId, role: a.position.name, position: a.position.name, since: a.termStart }] : []),
 });
 
 export class UserAdminService {
@@ -70,7 +70,10 @@ export class UserAdminService {
     const above = role.permissions.map((p) => p.permission.name).filter((n) => !user.permissions.includes(n));
     if (above.length) throw new ForbiddenError(`This role carries permissions you do not hold (${above.slice(0, 3).join(', ')}), so you cannot assign it`);
     if (await repository.hasActiveAssignment(user.churchId, target.memberId, role.id, new Date())) throw new ConflictError('This person already holds that role');
-    const assignment = await repository.createAssignment({ churchId: user.churchId, memberId: target.memberId, roleId: role.id, position: input.position ?? null });
+    const assignment = await repository.createAssignment({ churchId: user.churchId, memberId: target.memberId, roleId: role.id, position: input.position ?? null, createdBy: user.id });
+    // A canonical appointment is the source of a scoped grant; no legacy row is written.
+    const { appointmentService } = await import('@/features/leadership/service/appointments');
+    await appointmentService.syncGrantsForMember(target.memberId);
     await audit(user, 'USER_ROLE_ASSIGNED', 'USER', id, { role: role.name, assignmentId: assignment.id });
     return this.get(user, id);
   }
@@ -81,14 +84,16 @@ export class UserAdminService {
     const target = await this.find(user, id);
     const assignment = await repository.findAssignment(user.churchId, assignmentId);
     if (!assignment || assignment.memberId !== target.memberId) throw new NotFoundError('Role assignment');
-    const carriesAdmin = assignment.role.permissions.some((p) => p.permission.name === 'admin:user:manage');
+    const roleId = assignment.position.mappedRoleId;
+    const role = roleId ? await repository.findRole(user.churchId, roleId) : null;
+    const carriesAdmin = Boolean(role?.permissions.some((p) => p.permission.name === 'admin:user:manage'));
     if (carriesAdmin && !(await otherAdminsRemain(user.churchId, { assignmentId }))) {
       throw new ConflictError('This is the last assignment that lets anyone manage users. Removing it would lock everyone out.');
     }
     const ended = await repository.endAssignment(assignmentId, new Date());
     if (ended.count === 0) throw new ConflictError('This role was already ended');
     await repository.revokeSessions([id]);
-    await audit(user, 'USER_ROLE_REMOVED', 'USER', id, { role: assignment.role.name, assignmentId });
+    await audit(user, 'USER_ROLE_REMOVED', 'USER', id, { role: assignment.position.name, assignmentId });
     return this.get(user, id);
   }
 

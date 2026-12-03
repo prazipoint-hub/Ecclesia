@@ -1,9 +1,10 @@
 import { Prisma } from '@prisma/client';
-import { audit, require } from '@/features/shared';
+import { audit } from '@/features/shared';
 import type { AuthorizedUser } from '@/types';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
 import { smallGroupRepository as repository } from '../repository';
 import type { CreateGroupInput, CreateSessionInput, GroupListQuery, UpdateGroupInput } from '../types';
+import { assertAt } from '@/features/access/service/scope';
 
 type GroupRow = NonNullable<Awaited<ReturnType<typeof repository.find>>>;
 const DAY = 24 * 60 * 60 * 1000;
@@ -16,7 +17,7 @@ const groupView = (g: GroupRow) => ({
 
 export class SmallGroupService {
   async list(user: AuthorizedUser, query: GroupListQuery) {
-    require(user, 'group:view');
+    await this.requireAt(user, 'group:view');
     const { items, total } = await repository.list(user.churchId, query);
     return {
       items: items.map((g) => ({ id: g.id, name: g.name, meetingDay: g.meetingDay, meetingTime: g.meetingTime, location: g.location, status: g.status, capacity: g.capacity, memberCount: g._count.members })),
@@ -25,12 +26,12 @@ export class SmallGroupService {
   }
 
   async get(user: AuthorizedUser, id: string) {
-    require(user, 'group:view');
+    await this.requireAt(user, 'group:view');
     return groupView(await this.find(user, id));
   }
 
   async create(user: AuthorizedUser, input: CreateGroupInput) {
-    require(user, 'group:manage');
+    await this.requireAt(user, 'group:manage');
     try {
       const group = await repository.create({ churchId: user.churchId, ...input, description: input.description ?? null, meetingDay: input.meetingDay ?? null, meetingTime: input.meetingTime ?? null, location: input.location ?? null, curriculumName: input.curriculumName ?? null, capacity: input.capacity ?? null });
       await audit(user, 'GROUP_CREATED', 'SMALL_GROUP', group.id, { name: group.name });
@@ -41,7 +42,7 @@ export class SmallGroupService {
   }
 
   async update(user: AuthorizedUser, id: string, input: UpdateGroupInput) {
-    require(user, 'group:manage');
+    await this.requireAt(user, 'group:manage');
     const group = await this.find(user, id);
     if (input.capacity != null && input.capacity < group.members.length) throw new ConflictError(`The group already has ${group.members.length} members`);
     try {
@@ -54,7 +55,7 @@ export class SmallGroupService {
   }
 
   async addMember(user: AuthorizedUser, groupId: string, input: { memberId: string; role: string }) {
-    require(user, 'group:manage');
+    await this.requireAt(user, 'group:manage');
     const group = await this.find(user, groupId);
     this.assertOpen(group);
     const member = await repository.findMember(user.churchId, input.memberId);
@@ -68,7 +69,7 @@ export class SmallGroupService {
   }
 
   async setMemberRole(user: AuthorizedUser, groupId: string, membershipId: string, role: string) {
-    require(user, 'group:manage');
+    await this.requireAt(user, 'group:manage');
     await this.find(user, groupId);
     if (!(await repository.findMembership(groupId, membershipId))) throw new NotFoundError('Group member');
     await repository.setRole(membershipId, role);
@@ -78,7 +79,7 @@ export class SmallGroupService {
 
   /** Leaving keeps the row, so past attendance stays attached to the person. */
   async removeMember(user: AuthorizedUser, groupId: string, membershipId: string) {
-    require(user, 'group:manage');
+    await this.requireAt(user, 'group:manage');
     await this.find(user, groupId);
     const result = await repository.leave(groupId, membershipId, new Date());
     if (result.count === 0) throw new NotFoundError('Group member');
@@ -87,7 +88,7 @@ export class SmallGroupService {
   }
 
   async recordSession(user: AuthorizedUser, groupId: string, input: CreateSessionInput) {
-    require(user, 'group:attendance:record');
+    await this.requireAt(user, 'group:attendance:record');
     const group = await this.find(user, groupId);
     this.assertOpen(group);
     if (input.heldOn.getTime() > Date.now() + DAY) throw new ValidationError('A session cannot be recorded for a future date');
@@ -98,7 +99,7 @@ export class SmallGroupService {
   }
 
   async setAttendance(user: AuthorizedUser, groupId: string, sessionId: string, attendance: Array<{ membershipId: string; present: boolean }>) {
-    require(user, 'group:attendance:record');
+    await this.requireAt(user, 'group:attendance:record');
     await this.find(user, groupId);
     if (!(await repository.findSession(groupId, sessionId))) throw new NotFoundError('Session');
     await repository.replaceAttendance(sessionId, await this.checkAttendance(groupId, attendance));
@@ -107,7 +108,7 @@ export class SmallGroupService {
   }
 
   async listSessions(user: AuthorizedUser, groupId: string, query: { skip: number; take: number }) {
-    require(user, 'group:view');
+    await this.requireAt(user, 'group:view');
     await this.find(user, groupId);
     const { items, total } = await repository.listSessions(groupId, query.skip, query.take);
     return {
@@ -117,7 +118,7 @@ export class SmallGroupService {
   }
 
   async getSession(user: AuthorizedUser, groupId: string, sessionId: string) {
-    require(user, 'group:view');
+    await this.requireAt(user, 'group:view');
     return this.sessionView(user, groupId, sessionId);
   }
 
@@ -134,7 +135,7 @@ export class SmallGroupService {
 
   /** Attendance rate per current member over all sessions where they were on the register. */
   async attendanceSummary(user: AuthorizedUser, groupId: string) {
-    require(user, 'group:view');
+    await this.requireAt(user, 'group:view');
     const group = await this.find(user, groupId);
     const [rows, sessions] = await Promise.all([repository.attendanceForGroup(groupId), repository.sessionCount(groupId)]);
     return {
@@ -152,6 +153,9 @@ export class SmallGroupService {
     const group = await repository.find(user.churchId, id);
     if (!group) throw new NotFoundError('Group');
     return group;
+  }
+  private requireAt(user: AuthorizedUser, permission: string) {
+    return assertAt(user, permission, { type: 'CHURCH', id: user.churchId });
   }
   private assertOpen(group: GroupRow) {
     if (group.status === 'CLOSED') throw new ConflictError('This group is closed');

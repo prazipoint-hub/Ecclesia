@@ -3,8 +3,10 @@ import { logger } from '@/config/logger';
 import { prisma } from '@/database';
 import type { AuthorizedUser } from '@/types';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
-import { leadershipRepository as repository, type AssignmentRow } from '../repository';
+import { leadershipRepository as repository } from '../repository';
 import type { AssignmentListQuery, EndTermInput, StartTermInput, TermListQuery } from '../types';
+import { appointmentService } from './appointments';
+import { legacyLeadershipMigrationService } from './legacyMigration';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -21,39 +23,47 @@ const maxTerms = () => {
 export class LeadershipService {
   async listAssignments(user: AuthorizedUser, query: AssignmentListQuery) {
     require(user, 'leadership:term:manage');
+    await legacyLeadershipMigrationService.migrateChurch(user.churchId);
     const now = new Date();
-    const where: Prisma.LeadershipAssignmentWhereInput = {
+    const where: Prisma.AppointmentWhereInput = {
       churchId: user.churchId,
       ...(query.committeeId && { committeeId: query.committeeId }),
       ...(query.memberId && { memberId: query.memberId }),
-      ...(query.activeOnly && { startDate: { lte: now }, OR: [{ endDate: null }, { endDate: { gt: now } }] }),
+      ...(query.activeOnly && { status: 'ACTIVE', termStart: { lte: now }, OR: [{ termEnd: null }, { termEnd: { gt: now } }] }),
     };
-    const [rows, total] = await repository.listAssignments(where, (query.page - 1) * query.pageSize, query.pageSize);
-    return { items: rows.map((a) => this.assignmentView(a)), total, page: query.page, pageSize: query.pageSize };
+    const [rows, total] = await Promise.all([
+      prisma.appointment.findMany({ where, include: { member: { select: { id: true, firstName: true, lastName: true, membershipNumber: true } }, position: { select: { name: true, mappedRoleId: true } } }, orderBy: { termStart: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      prisma.appointment.count({ where }),
+    ]);
+    return { items: rows.map((a) => ({ id: a.id, member: a.member, role: a.position.mappedRoleId ? { id: a.position.mappedRoleId, name: a.position.name } : null, committee: a.committeeId ? { id: a.committeeId } : null, position: a.position.name, startDate: a.termStart, endDate: a.termEnd, termCount: 1, currentTerm: a.status === 'ACTIVE' ? { id: a.id, termNumber: 1, startDate: a.termStart, plannedEndDate: a.termEnd } : null })), total, page: query.page, pageSize: query.pageSize };
   }
 
   async startTerm(user: AuthorizedUser, assignmentId: string, input: StartTermInput) {
     require(user, 'leadership:term:manage');
-    const assignment = await this.ownedAssignment(user, assignmentId);
+    await legacyLeadershipMigrationService.migrateChurch(user.churchId);
+    let assignment = await prisma.appointment.findFirst({ where: { churchId: user.churchId, OR: [{ id: assignmentId }, { legacyAssignmentId: assignmentId }] } });
+    // Older URLs name the legacy assignment, while a migrated assignment with
+    // several terms has one canonical row per term. Resolve that legacy key to
+    // its latest canonical history row without writing back to the old tables.
+    if (!assignment) {
+      const legacy = await prisma.leadershipAssignment.findFirst({ where: { id: assignmentId, churchId: user.churchId }, select: { memberId: true, roleId: true, sectionId: true } });
+      if (legacy) {
+        const position = await prisma.positionDefinition.findUnique({ where: { churchId_code: { churchId: user.churchId, code: `LEGACY_ROLE_${legacy.roleId}` } } });
+        if (position) assignment = await prisma.appointment.findFirst({ where: { churchId: user.churchId, memberId: legacy.memberId, positionId: position.id, ...(legacy.sectionId ? { sectionId: legacy.sectionId } : {}) }, orderBy: { termStart: 'desc' } });
+      }
+    }
+    if (!assignment) throw new NotFoundError('Appointment');
     const startDate = input.startDate ?? new Date();
-
-    const lastTerm = assignment.terms[0];
-    if (assignment.terms.some((t) => t.status === 'ACTIVE')) throw new ConflictError('This appointment already has an active term; end it first');
-    if (lastTerm?.endDate && startDate < lastTerm.endDate) throw new ValidationError('A new term cannot start before the previous term ended');
-    const termNumber = (lastTerm?.termNumber ?? 0) + 1;
+    if (assignment.status === 'ACTIVE' && (!assignment.termEnd || assignment.termEnd > startDate)) throw new ConflictError('This appointment already has an active term; end it first');
+    if (assignment.termEnd && startDate < assignment.termEnd) throw new ValidationError('A new term cannot start before the previous term ended');
     const limit = maxTerms();
-    if (limit && termNumber > limit) throw new ConflictError(`Term limit reached: this appointment may serve at most ${limit} term(s)`);
+    const priorTerms = await prisma.appointment.count({ where: { churchId: user.churchId, memberId: assignment.memberId, positionId: assignment.positionId, scopeType: assignment.scopeType, scopeId: assignment.scopeId } });
+    if (limit && priorTerms >= limit) throw new ConflictError(`Term limit reached: this appointment may serve at most ${limit} term(s)`);
 
     try {
-      const term = await prisma.$transaction(async (tx) => {
-        const created = await tx.leadershipTerm.create({
-          data: { churchId: user.churchId, assignmentId, termNumber, startDate, plannedEndDate: input.plannedEndDate ?? null, notes: input.notes ?? null },
-        });
-        // The assignment is what grants authority, so re-opening it keeps it in step with the new term.
-        await tx.leadershipAssignment.update({ where: { id: assignmentId }, data: { endDate: input.plannedEndDate ?? null } });
-        return created;
-      });
-      await this.audit(user, 'LEADERSHIP_TERM_STARTED', term.id, { assignmentId, termNumber });
+      const term = await prisma.appointment.create({ data: { churchId: user.churchId, memberId: assignment.memberId, positionId: assignment.positionId, scopeType: assignment.scopeType, scopeId: assignment.scopeId, sectionId: assignment.sectionId, committeeId: assignment.committeeId, department: assignment.department, termStart: startDate, termEnd: input.plannedEndDate ?? null, status: 'ACTIVE', createdBy: user.id, approvedBy: user.id, approvedAt: new Date() } });
+      await appointmentService.syncGrantsForMember(assignment.memberId);
+      await this.audit(user, 'LEADERSHIP_TERM_STARTED', term.id, { assignmentId, renewalOf: assignment.id });
       return term;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictError('Another term was started at the same time; refresh and retry');
@@ -63,65 +73,57 @@ export class LeadershipService {
 
   async endTerm(user: AuthorizedUser, termId: string, input: EndTermInput) {
     require(user, 'leadership:term:manage');
-    const term = await repository.findTerm(termId);
-    if (!term || term.churchId !== user.churchId) throw new NotFoundError('Term');
+    await legacyLeadershipMigrationService.migrateChurch(user.churchId);
+    const term = await prisma.appointment.findFirst({ where: { churchId: user.churchId, OR: [{ id: termId }, { legacyTermId: termId }] } });
+    if (!term) throw new NotFoundError('Term');
     if (term.status !== 'ACTIVE') throw new ConflictError(`This term is already ${term.status.toLowerCase()}`);
     const endDate = input.endDate ?? new Date();
-    if (endDate < term.startDate) throw new ValidationError('A term cannot end before it started');
+    if (endDate < term.termStart) throw new ValidationError('A term cannot end before it started');
     if (input.successorId) {
-      if (input.successorId === term.assignment.memberId) throw new ValidationError('The successor cannot be the outgoing leader');
+      if (input.successorId === term.memberId) throw new ValidationError('The successor cannot be the outgoing leader');
       if (!(await repository.findMember(user.churchId, input.successorId))) throw new ValidationError('Successor not found');
     }
 
-    const ended = await prisma.$transaction(async (tx) => {
-      const claimed = await tx.leadershipTerm.updateMany({
-        where: { id: termId, status: 'ACTIVE' },
-        data: { status: input.status, endDate, successorId: input.successorId ?? null, ...(input.notes !== undefined && { notes: input.notes }) },
-      });
-      if (claimed.count === 0) throw new ConflictError('This term has already been ended');
-      // Ending the term ends the authority that came with it.
-      await tx.leadershipAssignment.update({ where: { id: term.assignmentId }, data: { endDate } });
-      return tx.leadershipTerm.findUnique({ where: { id: termId } });
+    const status = input.status === 'TERMINATED' ? 'REVOKED' : 'ENDED';
+    const ended = await prisma.appointment.updateMany({ where: { id: term.id, status: 'ACTIVE' }, data: { status, termEnd: endDate, ...(status === 'REVOKED' ? { revokedAt: endDate, revokedBy: user.id, revokeReason: input.notes ?? null } : {}) } });
+    if (!ended.count) throw new ConflictError('This term has already been ended');
+    // Do not call `revoke` here: the appointment has already been transitioned
+    // above.  Keep the grant lifecycle in lockstep with the historical row.
+    await prisma.scopedRoleAssignment.updateMany({
+      where: { sourceType: 'APPOINTMENT', sourceId: term.id, revokedAt: null },
+      data: status === 'REVOKED'
+        ? { revokedAt: endDate, revokedBy: user.id }
+        : { endsAt: endDate },
     });
     await this.audit(user, 'LEADERSHIP_TERM_ENDED', termId, { status: input.status, successorId: input.successorId ?? null });
-    return ended;
+    return { id: term.id, status, endDate, successorId: input.successorId ?? null };
   }
 
   async listTerms(user: AuthorizedUser, query: TermListQuery) {
     require(user, 'leadership:term:manage');
+    await legacyLeadershipMigrationService.migrateChurch(user.churchId);
     const now = new Date();
-    const where: Prisma.LeadershipTermWhereInput = {
+    const status = query.status === 'COMPLETED' ? 'ENDED' : query.status === 'TERMINATED' ? 'REVOKED' : query.status;
+    const where: Prisma.AppointmentWhereInput = {
       churchId: user.churchId,
-      ...(query.status && { status: query.status }),
+      ...(status && { status }),
       ...(query.expiringWithinDays && {
         status: 'ACTIVE',
-        plannedEndDate: { gte: now, lte: new Date(now.getTime() + query.expiringWithinDays * DAY) },
+        termEnd: { gte: now, lte: new Date(now.getTime() + query.expiringWithinDays * DAY) },
       }),
     };
-    const [rows, total] = await repository.listTerms(where, (query.page - 1) * query.pageSize, query.pageSize);
+    const [rows, total] = await Promise.all([
+      prisma.appointment.findMany({ where, include: { member: { select: { id: true, firstName: true, lastName: true, membershipNumber: true } }, position: { select: { name: true, mappedRoleId: true } } }, orderBy: { termStart: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      prisma.appointment.count({ where }),
+    ]);
     return {
       items: rows.map((t) => ({
-        id: t.id, assignmentId: t.assignmentId, termNumber: t.termNumber, status: t.status, startDate: t.startDate, plannedEndDate: t.plannedEndDate,
-        endDate: t.endDate, successorId: t.successorId, notes: t.notes,
-        member: t.assignment.member, roleName: t.assignment.role.name, committeeName: t.assignment.committee?.name ?? null, position: t.assignment.position,
-        daysRemaining: t.status === 'ACTIVE' && t.plannedEndDate ? Math.ceil((t.plannedEndDate.getTime() - now.getTime()) / DAY) : null,
+        id: t.id, assignmentId: t.id, termNumber: 1, status: t.status === 'ENDED' ? 'COMPLETED' : t.status === 'REVOKED' ? 'TERMINATED' : t.status, startDate: t.termStart, plannedEndDate: t.termEnd,
+        endDate: t.status === 'ACTIVE' ? null : t.termEnd, successorId: null, notes: t.revokeReason,
+        member: t.member, roleName: t.position.name, committeeName: t.committeeId, position: t.position.name,
+        daysRemaining: t.status === 'ACTIVE' && t.termEnd ? Math.ceil((t.termEnd.getTime() - now.getTime()) / DAY) : null,
       })),
       total, page: query.page, pageSize: query.pageSize,
-    };
-  }
-
-  private async ownedAssignment(user: AuthorizedUser, id: string): Promise<AssignmentRow> {
-    const assignment = await repository.findAssignment(id);
-    if (!assignment || assignment.churchId !== user.churchId) throw new NotFoundError('Appointment');
-    return assignment;
-  }
-
-  private assignmentView(a: AssignmentRow) {
-    const current = a.terms.find((t) => t.status === 'ACTIVE') ?? null;
-    return {
-      id: a.id, member: a.member, role: a.role, committee: a.committee, position: a.position, startDate: a.startDate, endDate: a.endDate,
-      termCount: a.terms.length,
-      currentTerm: current && { id: current.id, termNumber: current.termNumber, startDate: current.startDate, plannedEndDate: current.plannedEndDate },
     };
   }
 

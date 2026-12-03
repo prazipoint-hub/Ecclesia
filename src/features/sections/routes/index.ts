@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { sectionController } from '../controller';
 import { authenticate } from '@/middleware/auth';
-import { authorize } from '@/middleware/authorization';
+import { authorizeOrScoped } from '@/middleware/authorization';
 
 const router = Router();
 
@@ -16,7 +16,7 @@ router.get('/', sectionController.listSections.bind(sectionController));
  * POST /api/v2/sections
  * Required permission: section:create
  */
-router.post('/', authorize('section:create'), sectionController.createSection.bind(sectionController));
+router.post('/', authorizeOrScoped('section:create'), sectionController.createSection.bind(sectionController));
 
 /**
  * GET /api/v2/sections/:id
@@ -26,12 +26,12 @@ router.get('/:id', sectionController.getSection.bind(sectionController));
 /**
  * GET /api/v2/sections/:id/members
  */
-router.get('/:id/members', authorize('member:view'), sectionController.getSectionMembers.bind(sectionController));
+router.get('/:id/members', authorizeOrScoped('member:view'), sectionController.getSectionMembers.bind(sectionController));
 
 /**
  * GET /api/v2/sections/:id/leadership
  */
-router.get('/:id/leadership', authorize('member:view'), sectionController.getSectionLeadership.bind(sectionController));
+router.get('/:id/leadership', authorizeOrScoped('member:view'), sectionController.getSectionLeadership.bind(sectionController));
 
 /**
  * POST /api/v2/sections/leadership
@@ -40,7 +40,7 @@ router.get('/:id/leadership', authorize('member:view'), sectionController.getSec
  */
 router.post(
   '/leadership',
-  authorize('section:manage'),
+  authorizeOrScoped('section:manage'),
   sectionController.assignLeadership.bind(sectionController)
 );
 

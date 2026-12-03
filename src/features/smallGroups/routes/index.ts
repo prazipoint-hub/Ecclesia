@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { authenticate } from '@/middleware/auth';
-import { authorize } from '@/middleware/authorization';
+import { authorizeOrScoped } from '@/middleware/authorization';
 import { smallGroupController as c } from '../controller';
 
 const router = Router();
@@ -9,9 +9,9 @@ router.use(authenticate, (_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-const view = authorize('group:view');
-const manage = authorize('group:manage');
-const record = authorize('group:attendance:record');
+const view = authorizeOrScoped('group:view');
+const manage = authorizeOrScoped('group:manage');
+const record = authorizeOrScoped('group:attendance:record');
 router.get('/', view, c.list);
 router.post('/', manage, c.create);
 router.get('/:id', view, c.get);

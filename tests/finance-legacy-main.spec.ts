@@ -341,6 +341,18 @@ describe('church finance: expenditure requests', () => {
     expect(prisma.expenditure.create).not.toHaveBeenCalled();
   });
 
+  test('a restricted fund is fail-closed unless the request purpose matches its permitted use', async () => {
+    prisma.fund.findFirst.mockResolvedValue(fund({ isRestricted: true, restrictionPurpose: 'roof repair' }));
+    expect((await post({ ...body, purpose: 'Youth uniforms' })).status).toBe(400);
+    expect(prisma.expenditure.create).not.toHaveBeenCalled();
+    expect((await post({ ...body, purpose: 'Urgent roof repair materials' })).status).toBe(201);
+
+    prisma.expenditure.create.mockClear();
+    prisma.fund.findFirst.mockResolvedValue(fund({ isRestricted: true, restrictionPurpose: null }));
+    expect((await post({ ...body, purpose: 'Roof repair materials' })).status).toBe(400);
+    expect(prisma.expenditure.create).not.toHaveBeenCalled();
+  });
+
   test("another church's path is refused", async () => {
     const res = await request(app).post('/api/v2/churches/church-2/expenditures').set(as('finance:expenditure:create')).send(body);
     expect(res.status).toBe(403);

@@ -9,7 +9,7 @@ import { require } from './ledger';
 import { D, toNumber } from './money';
 
 export class FundService {
-  /** Balance is income minus approved/paid spending, the same rule the finance dashboard uses. */
+  /** Balance is income minus approved/paid spending.  Never add unlike currencies. */
   async list(user: AuthorizedUser) {
     require(user, 'finance:view');
     return this.balances(user.churchId);
@@ -17,12 +17,19 @@ export class FundService {
 
   private async balances(churchId: string) {
     const [funds, { income, spend }] = await Promise.all([repository.listFunds(churchId), repository.fundIncomeAndSpend(churchId)]);
-    const received = new Map(income.map((i) => [i.fundId, i._sum.amount]));
-    const spent = new Map(spend.map((s) => [s.fundId, s._sum.amount]));
+    const received = new Map(income.map((i) => [`${i.fundId}:${i.currency ?? 'USD'}`, i._sum.amount]));
+    const spent = new Map(spend.map((s) => [`${s.fundId}:${s.currency ?? 'USD'}`, s._sum.amount]));
     return funds.map((f) => ({
-      id: f.id, name: f.name, description: f.description, isActive: f.isActive, isRestricted: f.isRestricted,
-      totalReceived: toNumber(received.get(f.id) ?? 0), totalSpent: toNumber(spent.get(f.id) ?? 0),
-      balance: toNumber(D(received.get(f.id) ?? 0).minus(spent.get(f.id) ?? 0)),
+      id: f.id, name: f.name, description: f.description, isActive: f.isActive, isRestricted: f.isRestricted, restrictionPurpose: f.restrictionPurpose,
+      byCurrency: [...new Set([
+        ...income.filter((row) => row.fundId === f.id).map((row) => row.currency ?? 'USD'),
+        ...spend.filter((row) => row.fundId === f.id).map((row) => row.currency ?? 'USD'),
+      ])].sort().map((currency) => ({
+        currency,
+        totalReceived: toNumber(received.get(`${f.id}:${currency}`) ?? 0),
+        totalSpent: toNumber(spent.get(`${f.id}:${currency}`) ?? 0),
+        balance: toNumber(D(received.get(`${f.id}:${currency}`) ?? 0).minus(spent.get(`${f.id}:${currency}`) ?? 0)),
+      })),
     }));
   }
 
@@ -30,8 +37,8 @@ export class FundService {
     require(user, 'finance:fund:manage');
     const account = (await repository.findFinanceAccount(user.churchId)) ?? (await repository.createFinanceAccount(user.churchId));
     try {
-      const fund = await repository.createFund({ churchId: user.churchId, accountId: account.id, name: input.name, description: input.description ?? null, isRestricted: input.isRestricted });
-      await this.audit(user, 'FUND_CREATED', fund.id, { name: fund.name, isRestricted: fund.isRestricted });
+      const fund = await repository.createFund({ churchId: user.churchId, accountId: account.id, name: input.name, description: input.description ?? null, isRestricted: input.isRestricted, restrictionPurpose: input.restrictionPurpose ?? null });
+      await this.audit(user, 'FUND_CREATED', fund.id, { name: fund.name, isRestricted: fund.isRestricted, restrictionPurpose: fund.restrictionPurpose });
       return fund;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictError('A fund with that name already exists');
@@ -45,7 +52,7 @@ export class FundService {
     if (!fund || fund.churchId !== user.churchId) throw new NotFoundError('Fund');
     if (input.isActive === false && fund.isActive) {
       const current = (await this.balances(user.churchId)).find((f) => f.id === id);
-      if (current && current.balance !== 0) throw new ConflictError(`This fund still holds ${current.balance.toFixed(2)}. Spend or transfer it before deactivating.`);
+      if (current && current.byCurrency.some((balance) => balance.balance !== 0)) throw new ConflictError('This fund still holds money. Spend or transfer it before deactivating.');
     }
     try {
       const updated = await repository.updateFund(id, input);

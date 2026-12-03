@@ -15,6 +15,7 @@ import type {
   InitiatePaymentInput,
   ListQuery,
 } from '../types';
+import { assertAt } from '@/features/access/service/scope';
 
 const PENDING_EXPIRY_MS = 24 * 60 * 60 * 1000;
 const currency = () => process.env.PAYMENT_CURRENCY || 'USD';
@@ -83,7 +84,7 @@ export class PaymentService {
 
     if (input.pledgeId) {
       const pledge = await repository.findPledge(input.pledgeId);
-      if (!pledge || pledge.memberId !== memberId) throw new NotFoundError('Pledge');
+      if (!pledge || pledge.memberId !== memberId || pledge.churchId !== user.churchId) throw new NotFoundError('Pledge');
       if (pledge.status !== 'ACTIVE') throw new ConflictError(`Pledge is ${pledge.status.toLowerCase()}`);
     }
 
@@ -105,7 +106,12 @@ export class PaymentService {
     const [fund, member] = await Promise.all([repository.findFund(params.churchId, params.fundId), repository.findMember(params.memberId)]);
     if (!fund) throw new NotFoundError('Fund');
     if (fund.isActive === false) throw new ConflictError('This fund is not accepting gifts');
-    if (!member) throw new NotFoundError('Member profile');
+    // Interactive starts use the authenticated member link; recurring starts
+    // use a schedule already persisted under this church.
+    // A stale or forged member/user link must never turn a payment in one
+    // church into income for another. Older test adapters may omit churchId,
+    // but persisted records always carry it and are checked here.
+    if (!member || ('churchId' in member && member.churchId !== params.churchId)) throw new NotFoundError('Member profile');
 
     const amount = new Prisma.Decimal(params.amount);
     const reference = `ECC-${randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`;
@@ -150,9 +156,11 @@ export class PaymentService {
 
   async getPayment(user: AuthorizedUser, id: string) {
     const payment = await repository.findPayment(id);
-    const canSeeAll = user.permissions.includes('payment:view:all');
-    const visible = payment && payment.churchId === user.churchId && (payment.memberId === user.memberId || canSeeAll);
-    if (!payment || !visible) throw new NotFoundError('Payment');
+    if (!payment) throw new NotFoundError('Payment');
+    if (payment.memberId !== user.memberId) {
+      try { await assertAt(user, 'payment:view:all', { type: 'CHURCH', id: payment.churchId }); }
+      catch { throw new NotFoundError('Payment'); }
+    } else if (payment.churchId !== user.churchId) throw new NotFoundError('Payment');
     return toPaymentView(await this.refresh(payment));
   }
 
@@ -162,7 +170,7 @@ export class PaymentService {
   }
 
   async listAll(user: AuthorizedUser, query: ListQuery) {
-    if (!user.permissions.includes('payment:view:all')) throw new ForbiddenError('Forbidden: payment:view:all permission required');
+    await assertAt(user, 'payment:view:all', { type: 'CHURCH', id: user.churchId });
     return this.list({ churchId: user.churchId, ...(query.status ? { status: query.status } : {}) }, query);
   }
 
@@ -293,7 +301,7 @@ export class PaymentService {
   }
 
   async listPledges(user: AuthorizedUser, query: ListQuery, scope: 'mine' | 'all') {
-    if (scope === 'all' && !user.permissions.includes('pledge:view:all')) throw new ForbiddenError('Forbidden: pledge:view:all permission required');
+    if (scope === 'all') await assertAt(user, 'pledge:view:all', { type: 'CHURCH', id: user.churchId });
     const where: Prisma.PledgeWhereInput = scope === 'all' ? { churchId: user.churchId } : { memberId: this.requireMemberId(user) };
     const [rows, total] = await repository.listPledges(where, (query.page - 1) * query.pageSize, query.pageSize);
     return {
@@ -306,8 +314,11 @@ export class PaymentService {
 
   async getPledge(user: AuthorizedUser, id: string) {
     const pledge = await repository.findPledge(id);
-    const canSeeAll = user.permissions.includes('pledge:view:all');
-    if (!pledge || pledge.churchId !== user.churchId || (pledge.memberId !== user.memberId && !canSeeAll)) throw new NotFoundError('Pledge');
+    if (!pledge) throw new NotFoundError('Pledge');
+    if (pledge.memberId !== user.memberId) {
+      try { await assertAt(user, 'pledge:view:all', { type: 'CHURCH', id: pledge.churchId }); }
+      catch { throw new NotFoundError('Pledge'); }
+    } else if (pledge.churchId !== user.churchId) throw new NotFoundError('Pledge');
     return {
       ...this.pledgeView(pledge, pledge.payments.map((p) => p.amount)),
       payments: pledge.payments.map((p) => ({ id: p.id, amount: toNumber(p.amount), currency: p.currency, paidAt: p.paidAt })),
@@ -381,7 +392,7 @@ export class PaymentService {
    * prompt on their phone, so each run only sends the request; settlement follows the normal webhook path.
    */
   async runDueRecurring(user: AuthorizedUser, now = new Date()) {
-    if (!user.permissions.includes('recurring:manage')) throw new ForbiddenError('Forbidden: recurring:manage permission required');
+    await assertAt(user, 'recurring:manage', { type: 'CHURCH', id: user.churchId });
     const due = await repository.listDueRecurring(user.churchId, now);
     let started = 0;
     let failed = 0;

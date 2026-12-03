@@ -43,10 +43,11 @@ import { buildOpenApi } from '@/features/admin/service/apiReference';
 
 export function createApp(): Application {
   const app = express();
-  const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+  const developmentOrigins = 'http://localhost:5173,http://127.0.0.1:5173';
+  const allowedOrigins = [...new Set([
+    ...(process.env.CORS_ORIGIN ?? '').split(','),
+    ...(process.env.NODE_ENV === 'production' ? [] : developmentOrigins.split(',')),
+  ].map((origin) => origin.trim()).filter(Boolean))];
 
   if (process.env.TRUST_PROXY) {
     const hops = Number(process.env.TRUST_PROXY);
@@ -61,7 +62,8 @@ export function createApp(): Application {
   );
   app.use(helmet());
   app.use(cors({ origin: allowedOrigins, credentials: true }));
-  app.use(express.json({ limit: '1mb' }));
+  // Scoped document uploads are base64 JSON and capped at 5 MiB by their schema.
+  app.use(express.json({ limit: '8mb' }));
   app.use(express.urlencoded({ extended: true }));
 
   // Every router is registered through here so the API reference can list the real routes.

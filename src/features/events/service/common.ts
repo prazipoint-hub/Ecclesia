@@ -4,9 +4,14 @@ import { prisma } from '@/database';
 import type { AuthorizedUser } from '@/types';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
 import { eventEngagementRepository as repository } from '../repository/engagement';
+import { assertAt, type Scope } from '@/features/access/service/scope';
 
-export function require(user: AuthorizedUser, permission: string): void {
-  if (!user.permissions.includes(permission)) throw new ForbiddenError(`Forbidden: ${permission} permission required`);
+export async function require(user: AuthorizedUser, permission: string): Promise<void> {
+  try {
+    await assertAt(user, permission, { type: 'CHURCH', id: user.churchId });
+  } catch {
+    throw new ForbiddenError(`Forbidden: ${permission} permission required for this church`);
+  }
 }
 
 export function memberOf(user: AuthorizedUser): string {
@@ -14,9 +19,19 @@ export function memberOf(user: AuthorizedUser): string {
   return user.memberId;
 }
 
-export async function eventInChurch(user: AuthorizedUser, eventId: string) {
+export async function eventInChurch(user: AuthorizedUser, eventId: string, permission?: string) {
   const event = await repository.findEvent(user.churchId, eventId);
   if (!event) throw new NotFoundError('Event');
+  if (permission) {
+    const scope: Scope = event.organizationId ? { type: 'ORGANIZATION', id: event.organizationId }
+      : event.sectionId ? { type: 'SECTION', id: event.sectionId }
+        : { type: 'CHURCH', id: event.churchId };
+    try {
+      await assertAt(user, permission, scope);
+    } catch {
+      throw new ForbiddenError(`Forbidden: ${permission} permission required for this event scope`);
+    }
+  }
   return event;
 }
 

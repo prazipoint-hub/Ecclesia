@@ -59,7 +59,7 @@ export const RegistrationsPage = () => {
       <ApiError error={add.error ?? cancel.error} />
       <FormSelect label="Show" value={status} placeholder="All" options={[{ value: 'REGISTERED', label: 'Registered' }, { value: 'CANCELLED', label: 'Cancelled' }]} onChange={(e) => setStatus(e.target.value)} className="max-w-xs" />
       <DataState query={list.query} empty="No registrations.">
-        <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+        <div className="data-table-shell data-table-scroll">
           <table className="min-w-full divide-y divide-gray-200">
             <thead><tr><th className={th}>Name</th><th className={th}>Contact</th><th className={th}>Registered</th><th className={th}>Status</th><th className={th} /></tr></thead>
             <tbody className="divide-y divide-gray-100">

@@ -21,13 +21,14 @@ const BudgetForm = ({ onDone }: { onDone: () => void }) => {
   const funds = useFunds();
   const [name, setName] = useState('');
   const [fiscalYear, setFiscalYear] = useState(String(new Date().getFullYear()));
+  const [currency, setCurrency] = useState('USD');
   const [rows, setRows] = useState<Row[]>([{ accountId: '', fundId: '', amount: '' }]);
   const eligible = (accounts.data ?? []).filter((a) => a.isActive && (a.type === 'REVENUE' || a.type === 'EXPENSE'));
-  const valid = name.trim() !== '' && rows.length > 0 && rows.every((r) => r.accountId && Number(r.amount) > 0);
+  const valid = name.trim() !== '' && /^[A-Z]{3}$/.test(currency.trim().toUpperCase()) && rows.length > 0 && rows.every((r) => r.accountId && Number(r.amount) > 0);
   const create = useMutation({
     mutationFn: () => {
       const body: BudgetInput = {
-        name: name.trim(), fiscalYear: Number(fiscalYear),
+        name: name.trim(), fiscalYear: Number(fiscalYear), currency: currency.trim().toUpperCase(),
         items: rows.map((r) => ({ accountId: r.accountId, amount: Number(r.amount), ...(r.fundId && { fundId: r.fundId }) })),
       };
       return apiClient.post('/api/v2/accounting/budgets', body);
@@ -38,9 +39,10 @@ const BudgetForm = ({ onDone }: { onDone: () => void }) => {
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (valid) create.mutate(); }} className="space-y-3">
       {create.error && <ApiError error={create.error} />}
-      <div className="grid grid-cols-3 gap-3">
-        <FormField className="col-span-2" label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="grid gap-3 sm:grid-cols-4">
+        <FormField className="sm:col-span-2" label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         <FormField type="number" label="Fiscal year" value={fiscalYear} onChange={(e) => setFiscalYear(e.target.value)} />
+        <FormField label="Currency" value={currency} maxLength={3} pattern="[A-Za-z]{3}" onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
       </div>
       <div className="max-h-64 space-y-2 overflow-auto">
         {rows.map((r, i) => (
@@ -73,18 +75,18 @@ export const BudgetsPage = () => {
   const budgets = useQuery({ queryKey: KEY, queryFn: async () => (await apiClient.get<BudgetSummary[]>('/api/v2/accounting/budgets')).data });
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Budgets" subtitle="Plan income and spending per year, then track actuals." action={has('finance:budget:create') && <button type="button" className={primaryBtn} onClick={() => setAdding(true)}>New budget</button>} />
         <FinanceNav />
         {!has('finance:view') ? <NoAccess permission="finance:view" /> : budgets.isLoading ? <LoadingBlock /> : budgets.error ? <ErrorBlock error={budgets.error} onRetry={() => void budgets.refetch()} /> : budgets.data && budgets.data.length === 0 ? <EmptyBlock message="No budgets yet." /> : (
           <div className={card}>
             <table className="min-w-full divide-y divide-gray-200">
-              <thead><tr><th className={th}>Name</th><th className={th}>Year</th><th className={th}>Items</th><th className={th}>Status</th><th className={th}>Approved</th></tr></thead>
+              <thead><tr><th className={th}>Name</th><th className={th}>Year</th><th className={th}>Currency</th><th className={th}>Items</th><th className={th}>Status</th><th className={th}>Approved</th></tr></thead>
               <tbody className="divide-y divide-gray-100">
                 {budgets.data?.map((b) => (
                   <tr key={b.id}>
                     <td className={td}><Link className="font-medium text-primary-600 hover:underline" to={`/finance/budgets/${b.id}`}>{b.name}</Link></td>
-                    <td className={td}>{b.fiscalYear}</td><td className={td}>{b.itemCount}</td>
+                    <td className={td}>{b.fiscalYear}</td><td className={td}>{b.currency}</td><td className={td}>{b.itemCount}</td>
                     <td className={td}><span className={statusBadge(b.status)}>{b.status}</span></td><td className={td}>{toDateInput(b.approvedAt) || '—'}</td>
                   </tr>
                 ))}

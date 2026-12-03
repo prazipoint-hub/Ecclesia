@@ -18,7 +18,7 @@ export class PaymentRepository {
   }
 
   findMember(memberId: string) {
-    return prisma.member.findUnique({ where: { id: memberId }, select: { id: true, email: true, firstName: true } });
+    return prisma.member.findUnique({ where: { id: memberId }, select: { id: true, churchId: true, email: true, firstName: true } });
   }
 
   createPayment(data: Prisma.PaymentUncheckedCreateInput) {

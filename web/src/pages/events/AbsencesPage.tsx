@@ -79,7 +79,7 @@ export const AbsencesPage = () => {
       <FormSelect label="Show" value={status} placeholder="All" options={STATUSES.map((s) => ({ value: s, label: label(s) }))} onChange={(e) => setStatus(e.target.value)} className="max-w-xs" />
       <ApiError error={update.error ?? assign.error} />
       <DataState query={list.query} empty="No absence follow-ups.">
-        <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+        <div className="data-table-shell data-table-scroll">
           <table className="min-w-full divide-y divide-gray-200">
             <thead><tr><th className={th}>Member</th><th className={th}>Missed</th><th className={th}>Detected</th><th className={th}>Assigned to</th><th className={th}>Status</th><th className={th} /></tr></thead>
             <tbody className="divide-y divide-gray-100">

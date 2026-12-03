@@ -28,7 +28,7 @@ const need = (value: unknown, message: string): void => {
 export class SacramentService {
   // ------------------------------------------------------------------ baptism
   async listBaptisms(user: AuthorizedUser, query: { status?: string; memberId?: string; skip: number; take: number }) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     return repository.listBaptisms(
       { churchId: user.churchId, ...(query.status ? { status: query.status } : {}), ...(query.memberId ? { memberId: query.memberId } : {}) },
       query
@@ -36,7 +36,7 @@ export class SacramentService {
   }
 
   async createBaptism(user: AuthorizedUser, input: { memberId: string; preparationNotes?: string }) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     actorOf(user);
     await memberInChurch(user, input.memberId);
     if (await repository.findBaptismFor(user.churchId, input.memberId)) throw new ConflictError('This member already has a baptism record');
@@ -50,7 +50,7 @@ export class SacramentService {
     id: string,
     input: { status: string; preparationNotes?: string; interviewDate?: Date; baptismDate?: Date; baptizedBy?: string; location?: string; witnesses?: string }
   ) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     const actor = actorOf(user);
     const record = await repository.findBaptism(user.churchId, id);
     if (!record) throw new NotFoundError('Baptism record');
@@ -78,7 +78,7 @@ export class SacramentService {
 
   // ------------------------------------------------------------- confirmation
   async listConfirmations(user: AuthorizedUser, query: { status?: string; memberId?: string; skip: number; take: number }) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     return repository.listConfirmations(
       { churchId: user.churchId, ...(query.status ? { status: query.status } : {}), ...(query.memberId ? { memberId: query.memberId } : {}) },
       query
@@ -86,7 +86,7 @@ export class SacramentService {
   }
 
   async createConfirmation(user: AuthorizedUser, input: { memberId: string; preparationNotes?: string }) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     actorOf(user);
     await memberInChurch(user, input.memberId);
     if (await repository.findConfirmationFor(user.churchId, input.memberId)) throw new ConflictError('This member already has a confirmation record');
@@ -100,7 +100,7 @@ export class SacramentService {
     id: string,
     input: { status: string; preparationNotes?: string; teachingNotes?: string; assessmentNotes?: string; confirmationDate?: Date; confirmedBy?: string; location?: string }
   ) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     actorOf(user);
     const record = await repository.findConfirmation(user.churchId, id);
     if (!record) throw new NotFoundError('Confirmation record');
@@ -127,7 +127,7 @@ export class SacramentService {
 
   // ----------------------------------------------------------------- marriage
   async listMarriages(user: AuthorizedUser, query: { status?: string; memberId?: string; skip: number; take: number }) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     return repository.listMarriages(
       {
         churchId: user.churchId,
@@ -139,7 +139,7 @@ export class SacramentService {
   }
 
   async createMarriage(user: AuthorizedUser, input: { partner1Id: string; partner2Id: string; counselorId?: string; premaritalCounselingNotes?: string }) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     actorOf(user);
     if (input.partner1Id === input.partner2Id) throw new ValidationError('A marriage needs two different people');
     await memberInChurch(user, input.partner1Id, 'First partner');
@@ -164,7 +164,7 @@ export class SacramentService {
     id: string,
     input: { status: string; premaritalCounselingNotes?: string; marriageDate?: Date; marriedBy?: string; location?: string; witnesses?: string }
   ) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     actorOf(user);
     const record = await repository.findMarriage(user.churchId, id);
     if (!record) throw new NotFoundError('Marriage record');
@@ -191,12 +191,12 @@ export class SacramentService {
 
   // ------------------------------------------------------------------ funeral
   async listFunerals(user: AuthorizedUser, query: { memberId?: string; skip: number; take: number }) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     return repository.listFunerals({ churchId: user.churchId, ...(query.memberId ? { deceasedId: query.memberId } : {}) }, query);
   }
 
   async createFuneral(user: AuthorizedUser, input: CreateFuneralInput) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     actorOf(user);
     await memberInChurch(user, input.deceasedId, 'Deceased member');
     notInFuture(input.deathDate, 'The date of death');
@@ -207,7 +207,7 @@ export class SacramentService {
   }
 
   async updateFuneral(user: AuthorizedUser, id: string, input: UpdateFuneralInput) {
-    require(user, PERMISSION);
+    await require(user, PERMISSION);
     actorOf(user);
     const record = await repository.findFuneral(user.churchId, id);
     if (!record) throw new NotFoundError('Funeral record');

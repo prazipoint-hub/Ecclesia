@@ -54,7 +54,7 @@ describe('NotificationPreferencesPage', () => {
     renderWithProviders(<NotificationPreferencesPage />);
     expect(await screen.findByLabelText('Giving & receipts via SMS')).toBeDisabled();
     expect(screen.getByLabelText('Giving & receipts via Push')).toBeDisabled();
-    expect(screen.getByText('not available yet')).toBeInTheDocument();
+    expect(screen.getByText('not configured')).toBeInTheDocument();
     expect(screen.getByText('coming soon')).toBeInTheDocument();
     expect(screen.getByLabelText('Giving & receipts via Email')).toBeEnabled();
   });
@@ -116,6 +116,7 @@ describe('BroadcastsPage', () => {
   const routes = (extra: Record<string, unknown> = {}) =>
     get.mockImplementation(async (url: string) => {
       if (url in extra) return { data: extra[url] };
+      if (url === '/api/v2/notifications/capabilities') return { data: { sms: { available: false, provider: null } } };
       if (url === '/api/v2/notifications/broadcasts') return { data: { items: [draft], total: 1, page: 1, pageSize: 20 } };
       if (url === '/api/v2/notifications/broadcasts/b1') return { data: draft };
       if (url === '/api/v2/sections') return { data: { sections: [{ id: 's1', name: 'East' }] } };
@@ -159,6 +160,18 @@ describe('BroadcastsPage', () => {
         title: 'Harvest thanksgiving', body: 'Join us', category: 'ANNOUNCEMENTS', audience: { type: 'ALL' }, channels: ['IN_APP', 'EMAIL'],
       })
     );
+  });
+
+  test('SMS can be selected when Bulkit is configured', async () => {
+    signIn(['notification:broadcast:create']);
+    routes({ '/api/v2/notifications/capabilities': { sms: { available: true, provider: 'BULKIT' } } });
+    post.mockImplementation(async (url: string) => (url.endsWith('audience-preview') ? { data: { recipients: 12 } } : { data: draft }));
+    renderWithProviders(<BroadcastsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New broadcast' }));
+    const sms = await screen.findByLabelText('SMS');
+    expect(sms).toBeEnabled();
+    await userEvent.click(sms);
+    expect(sms).toBeChecked();
   });
 
   test('send asks for confirmation showing the recipient count before posting', async () => {

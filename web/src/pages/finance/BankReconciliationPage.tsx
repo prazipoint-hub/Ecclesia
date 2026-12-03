@@ -143,7 +143,7 @@ export const BankReconciliationPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Bank reconciliation" subtitle="Match the bank statement to the ledger's Bank account. This is separate from cash counts and deposit verification." />
         <FinanceNav />
         {!has('finance:view') ? <NoAccess permission="finance:view" /> : (

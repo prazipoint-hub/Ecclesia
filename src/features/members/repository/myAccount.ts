@@ -14,6 +14,32 @@ export class MyAccountRepository {
         church: { select: { id: true, name: true } },
         section: { select: { id: true, name: true } },
         family: { select: { id: true, name: true } },
+        nextOfKin: { select: { name: true, relationship: true, phone: true, altPhone: true, address: true } },
+        photo: { select: { id: true } },
+        organizationMemberships: {
+          select: {
+            membershipStatus: true,
+            joinedAt: true,
+            endedAt: true,
+            organization: { select: { id: true, name: true, shortName: true } },
+          },
+          orderBy: { joinedAt: 'asc' },
+        },
+        appointments: {
+          select: {
+            id: true,
+            scopeType: true,
+            scopeId: true,
+            sectionId: true,
+            committeeId: true,
+            department: true,
+            termStart: true,
+            termEnd: true,
+            status: true,
+            position: { select: { code: true, name: true } },
+          },
+          orderBy: { termStart: 'desc' },
+        },
       },
     });
   }

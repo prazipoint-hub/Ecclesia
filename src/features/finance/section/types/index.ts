@@ -39,6 +39,7 @@ export const CreateSectionReceiptSchema = z.object({
 export const CreateSectionExpenditureSchema = z.object({
   sectionId: z.string().min(1).max(64),
   amount: money,
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('USD'),
   purpose: z.string().min(1),
   expenseCategory: z.string(),
   description: z.string().optional(),
@@ -50,6 +51,8 @@ export const ApproveSectionExpenditureSchema = z.object({
   approved: z.boolean(),
   approverNotes: z.string().optional(),
 });
+export const StartSectionAuditSchema = z.object({ periodStart: z.coerce.date(), periodEnd: z.coerce.date(), evidence: z.array(z.string().min(1).max(500)).max(50).optional() }).strict();
+export const CompleteSectionAuditSchema = z.object({ findings: z.string().max(10_000).optional(), evidence: z.array(z.string().min(1).max(500)).max(50).optional(), approve: z.boolean().default(false) }).strict();
 
 export const SectionFinanceAccountResponseSchema = z.object({
   id: z.string().min(1).max(64),
@@ -81,6 +84,7 @@ export const SectionExpenditureResponseSchema = z.object({
   id: z.string().min(1).max(64),
   sectionId: z.string().min(1).max(64),
   amount: z.number(),
+  currency: z.string(),
   purpose: z.string(),
   status: z.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'PAID']),
   requestedBy: z.string().min(1).max(64),

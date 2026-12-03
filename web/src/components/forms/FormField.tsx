@@ -8,7 +8,7 @@ interface FormFieldProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const inputClassName = (hasError: boolean) =>
-  `block h-9 w-full rounded-md border bg-white px-3.5 py-2.5 text-sm shadow-sm focus:outline-none focus:ring-4 ${
+  `block h-[42px] w-full rounded-[10px] border bg-white px-3.5 py-2.5 text-sm shadow-none focus:outline-none focus:ring-4 ${
     hasError
       ? 'border-red-400 focus:ring-red-100'
       : 'border-gray-200 focus:border-primary-500 focus:ring-primary-100'
@@ -19,7 +19,7 @@ export const FormField = ({ label, error, hint, id, className, ...props }: FormF
   const fieldId = id ?? generatedId;
   return (
     <div className={className}>
-      <label htmlFor={fieldId} className="mb-1 block text-sm font-medium text-gray-700">
+      <label htmlFor={fieldId} className="mb-1.5 block text-xs font-semibold text-gray-700">
         {label}
       </label>
       <input

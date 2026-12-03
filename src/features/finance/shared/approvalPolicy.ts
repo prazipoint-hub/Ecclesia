@@ -42,6 +42,11 @@ export async function setPolicy(user: AuthorizedUser, raw: unknown) {
  * recorded and the expenditure stays SUBMITTED until a second, different person approves.
  */
 export async function gate(user: AuthorizedUser, kind: ExpenditureKind, expenditureId: string, amount: Prisma.Decimal.Value, approved: boolean, notes?: string) {
+  // A request with an explicit staged run is never allowed to fall back to
+  // threshold counting.  This protects new scoped workflows if an older route
+  // is accidentally left reachable during the compatibility period.
+  const staged = await prisma.approvalWorkflowRun.findFirst({ where: { expenditureKind: kind, expenditureId }, select: { id: true } });
+  if (staged) throw new ConflictError('This expenditure uses the staged approval workflow');
   const policy = await getPolicy(user.churchId);
   const needed = approved && policy.dualApprovalThreshold !== null && new Prisma.Decimal(amount).gte(policy.dualApprovalThreshold) ? 2 : 1;
   const decision = approved ? 'APPROVED' : 'REJECTED';

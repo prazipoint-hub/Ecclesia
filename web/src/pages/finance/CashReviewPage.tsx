@@ -8,6 +8,8 @@ import { AdminHeader, NoAccess } from '@/pages/admin/adminShared';
 import { apiClient } from '@/utils/api';
 import type { CashSessionDetail, ReviewQueueItem } from '@/types/treasury';
 import { ApiError, FinanceNav, td, th, usePermissions } from './financeShared';
+import { MetricCard } from '@/components/common/MetricCard';
+import { SectionHeading } from '@/components/common/PageHeader';
 
 const QUEUE = ['accounting', 'cash-sessions', 'review-queue'] as const;
 const base = '/api/v2/accounting/cash-sessions';
@@ -35,8 +37,14 @@ const ReviewPanel = ({ id, onDone }: { id: string; onDone: () => void }) => {
   const allEntered = counts.length > 0 && counts.every((c) => received[c.currency] !== undefined && received[c.currency] !== '' && Number.isFinite(Number(received[c.currency])));
   return (
     <section className={card} aria-label="Session review">
-      <h2 className="mb-3 text-lg font-medium text-gray-900">Review submission #{d.submissionNo}</h2>
+      <SectionHeading title={`Cashier session #${d.submissionNo}`} description="Compare the submitted count with expected cash before making a custody decision." />
       {d.changedSinceSubmission && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">Receipts changed after this was submitted. Approval will be refused; reject it so the cashier can resubmit.</p>}
+      <div className="my-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard label="Transaction count" value={d.receipts.length} context="Receipts in this handover" />
+        <MetricCard label="Currencies" value={counts.length} context="Cash counts submitted" />
+        <MetricCard label="Submission" value={`#${d.submissionNo}`} context={d.status.toLowerCase()} />
+        <MetricCard label="Integrity check" value={d.changedSinceSubmission ? 'Changed' : 'Clear'} context={d.changedSinceSubmission ? 'Receipts changed after submission' : 'Snapshot unchanged'} tone={d.changedSinceSubmission ? 'danger' : 'positive'} />
+      </div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div><dt className="font-medium text-gray-600">Expected cash (frozen at submission)</dt><dd><MoneyList value={d.snapshot?.expected ?? {}} /></dd></div>
         <div><dt className="font-medium text-gray-600">Cashier counted</dt><dd>{counts.map((c) => <span key={c.currency} className="mr-3 tabular-nums">{c.currency} {c.counted.toFixed(2)}</span>)}</dd></div>
@@ -44,7 +52,7 @@ const ReviewPanel = ({ id, onDone }: { id: string; onDone: () => void }) => {
         <div><dt className="font-medium text-gray-600">Differences</dt><dd><MoneyList value={d.submission?.variances ?? {}} /></dd></div>
       </dl>
       {d.submission?.notes && <p className="mt-3 text-sm text-gray-700"><strong>Cashier note:</strong> {d.submission.notes}</p>}
-      <div className="mt-4 overflow-x-auto"><table className="w-full"><caption className="sr-only">Receipts in this session</caption>
+      <div className="data-table-shell data-table-scroll mt-5"><table className="w-full"><caption className="sr-only">Receipts in this session</caption>
         <thead><tr><th className={th}>Receipt</th><th className={th}>Type</th><th className={th}>Method</th><th className={th}>Amount</th></tr></thead>
         <tbody>{d.receipts.map((r) => <tr key={r.receiptNumber} className="border-t"><td className={td}>{r.receiptNumber}{r.status !== 'ISSUED' && ` (${r.status.toLowerCase()})`}</td><td className={td}>{r.incomeType}</td><td className={td}>{r.paymentMethod}</td><td className={td}>{r.currency} {r.amount.toFixed(2)}</td></tr>)}</tbody>
       </table></div>
@@ -56,12 +64,12 @@ const ReviewPanel = ({ id, onDone }: { id: string; onDone: () => void }) => {
           </div>
           <FormTextarea label="Note (required if received differs from the count)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
           {approve.error && <ApiError error={approve.error} />}
-          <div className="flex flex-wrap gap-3">
-            <button type="button" className={primaryBtn} disabled={!allEntered || approve.isPending} onClick={() => approve.mutate()}>{approve.isPending ? 'Approving…' : 'Approve handover'}</button>
-          </div>
           <FormTextarea label="Reason for rejecting (at least 5 characters)" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
           {reject.error && <ApiError error={reject.error} />}
-          <button type="button" className={secondaryBtn} disabled={reason.trim().length < 5 || reject.isPending} onClick={() => reject.mutate()}>Reject and return to cashier</button>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+            <button type="button" className={`${secondaryBtn} border-red-200 text-red-700 hover:border-red-300 hover:bg-red-50`} disabled={reason.trim().length < 5 || reject.isPending} onClick={() => reject.mutate()}>Reject and return</button>
+            <button type="button" className={primaryBtn} disabled={!allEntered || approve.isPending} onClick={() => approve.mutate()}>{approve.isPending ? 'Approving…' : 'Approve handover'}</button>
+          </div>
         </div>
       )}
     </section>
@@ -77,7 +85,7 @@ export const CashReviewPage = () => {
   const done = () => { setSelected(null); void queryClient.invalidateQueries({ queryKey: QUEUE }); void queryClient.invalidateQueries({ queryKey: ['accounting', 'treasurer'] }); };
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Cash handover review" subtitle="Confirm the cash you received from each cashier. Approving records custody only; income was already recorded with each receipt." />
         <FinanceNav />
         {!allowed ? <NoAccess permission="finance:cash_session:review" /> : (

@@ -21,9 +21,9 @@ interface Device {
 }
 
 const AUTH = '/api/v1/auth';
-const card = 'rounded-lg border border-gray-200/80 bg-white p-5 shadow-card sm:p-6';
-const primaryBtn = 'inline-flex h-9 items-center justify-center rounded-md bg-primary-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-primary-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60';
-const secondaryBtn = 'inline-flex h-9 items-center justify-center rounded-md border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm hover:border-primary-200 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-60';
+const card = 'rounded-card border border-gray-300 bg-white p-5 shadow-card sm:p-6';
+const primaryBtn = 'inline-flex h-[42px] items-center justify-center rounded-[10px] border border-primary-700 bg-primary-700 px-4 text-sm font-semibold text-white shadow-sm hover:-translate-y-px hover:bg-primary-800 disabled:cursor-not-allowed disabled:opacity-60';
+const secondaryBtn = 'inline-flex h-[42px] items-center justify-center rounded-[10px] border border-gray-300 bg-white px-4 text-sm font-semibold text-primary-700 shadow-sm hover:-translate-y-px hover:border-primary-300 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-60';
 
 const CopyButton = ({ value, label }: { value: string; label: string }) => {
   const [copied, setCopied] = useState(false);

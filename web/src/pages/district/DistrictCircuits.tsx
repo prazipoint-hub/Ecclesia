@@ -1,18 +1,21 @@
-import { ArrowRight, Building2, CheckCircle2, ListChecks, UsersRound } from 'lucide-react';
+import { ArrowRight, Building2, Church, ListChecks, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { ScopeBadge } from '@/components/hierarchy/ScopeBadge';
+import { apiClient } from '@/utils/api';
+import { ErrorBlock, LoadingBlock } from '@/pages/account/shared';
 
-const circuits = [
-  { name: 'Cranborne', members: 842, reporting: 88, activities: 4 },
-  { name: 'Borrowdale', members: 615, reporting: 72, activities: 4 },
-  { name: 'Mbare', members: 731, reporting: 90, activities: 4 },
-  { name: 'Chitungwiza', members: 904, reporting: 84, activities: 4 },
-];
+type Workspace = { district: { id: string; name: string } | null };
+type Circuit = { id: string; name: string; status: string; memberCount: number; churchCount: number };
 
 export const DistrictCircuits = () => {
-  const totalMembers = circuits.reduce((sum, circuit) => sum + circuit.members, 0);
-  const averageReporting = Math.round(circuits.reduce((sum, circuit) => sum + circuit.reporting, 0) / circuits.length);
+  const workspace = useQuery({ queryKey: ['hierarchy', 'me', 'district-circuits'], queryFn: async () => (await apiClient.get<Workspace>('/api/v2/hierarchy/me')).data });
+  const districtId = workspace.data?.district?.id;
+  const list = useQuery({ queryKey: ['hierarchy', 'circuits', districtId], enabled: Boolean(districtId), queryFn: async () => (await apiClient.get<{ circuits: Circuit[] }>('/api/v2/hierarchy/circuits', { params: { districtId, take: 100 } })).data.circuits });
+  const circuits = list.data ?? [];
+  const totalMembers = circuits.reduce((sum, circuit) => sum + circuit.memberCount, 0);
+  const totalChurches = circuits.reduce((sum, circuit) => sum + circuit.churchCount, 0);
 
   return (
     <MainLayout>
@@ -32,9 +35,9 @@ export const DistrictCircuits = () => {
           {[
             { label: 'Active circuits', value: circuits.length.toString(), icon: Building2 },
             { label: 'Members represented', value: totalMembers.toLocaleString(), icon: UsersRound },
-            { label: 'Average reporting', value: `${averageReporting}%`, icon: CheckCircle2 },
+            { label: 'Churches represented', value: totalChurches.toString(), icon: Church },
           ].map(({ label, value, icon: Icon }) => (
-            <article key={label} className="rounded-lg border border-gray-200/80 bg-white p-5 shadow-card">
+            <article key={label} className="rounded-card border border-gray-300 bg-white p-5 shadow-card">
               <div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-gray-500">{label}</p><p className="mt-2 text-2xl font-medium text-gray-950">{value}</p></div><span className="rounded-md bg-primary-50 p-2.5 text-primary-700"><Icon className="h-5 w-5" /></span></div>
             </article>
           ))}
@@ -45,15 +48,16 @@ export const DistrictCircuits = () => {
             <div><h2 id="circuit-overview-heading" className="text-lg font-medium text-gray-950">Circuit overview</h2><p className="mt-1 text-sm text-gray-500">Current district units and reporting completion.</p></div>
             <span className="rounded-md bg-primary-50 p-2.5 text-primary-700"><ListChecks className="h-5 w-5" /></span>
           </div>
-          <div className="divide-y divide-gray-100">
+          {workspace.isLoading || list.isLoading ? <div className="p-6"><LoadingBlock label="Loading district circuits…" /></div> : workspace.error || list.error ? <div className="p-6"><ErrorBlock error={workspace.error ?? list.error} /></div> : <div className="divide-y divide-gray-100">
             {circuits.map((circuit) => (
-              <article key={circuit.name} className="grid gap-4 px-5 py-5 sm:grid-cols-[minmax(0,1fr)_9rem_10rem] sm:items-center sm:px-6">
-                <div><h3 className="font-medium text-gray-950">{circuit.name}</h3><p className="mt-1 text-sm text-gray-500">{circuit.members.toLocaleString()} members · {circuit.activities} district activities</p></div>
-                <div className="text-sm sm:text-right"><span className="font-medium text-gray-900">{circuit.reporting}%</span><span className="ml-1 text-gray-500">reported</span></div>
-                <div className="h-2 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-label={`${circuit.name} reporting`} aria-valuenow={circuit.reporting} aria-valuemin={0} aria-valuemax={100}><div className="h-full rounded-full bg-primary-600" style={{ width: `${circuit.reporting}%` }} /></div>
+              <article key={circuit.id} className="grid gap-4 px-5 py-5 sm:grid-cols-[minmax(0,1fr)_9rem_10rem] sm:items-center sm:px-6">
+                <div><h3 className="font-medium text-gray-950">{circuit.name}</h3><p className="mt-1 text-sm text-gray-500">{circuit.memberCount.toLocaleString()} members · {circuit.churchCount} churches</p></div>
+                <div className="text-sm sm:text-right"><span className="font-medium text-gray-900">{circuit.status}</span></div>
+                <Link className="text-sm font-semibold text-primary-700 hover:underline sm:text-right" to={`/circuits/${circuit.id}/finance`}>Open workspace</Link>
               </article>
             ))}
-          </div>
+            {!circuits.length && <p className="px-6 py-8 text-sm text-gray-500">No circuits belong to this district.</p>}
+          </div>}
         </section>
       </div>
     </MainLayout>

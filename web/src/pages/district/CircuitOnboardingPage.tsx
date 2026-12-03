@@ -61,18 +61,19 @@ export const CircuitOnboardingPage = () => {
   const units = useQuery({ queryKey: ['units'], retry: false, queryFn: async () => (await apiClient.get<Units>(`${H}/units`)).data });
   const [open, setOpen] = useState<string | null>(null);
   const [key] = useState(newKey);
-  const [f, setF] = useState({ name: '', conferenceId: '', districtId: '', location: '', churchName: '', first: '', last: '', email: '', phone: '' });
+  const [f, setF] = useState({ name: '', identificationNumber: '', conferenceId: '', districtId: '', location: '', churchName: '', first: '', last: '', email: '', phone: '' });
   const districts = useMemo(() => (units.data?.districts ?? []).filter((d) => !f.conferenceId || d.conferenceId === f.conferenceId), [units.data, f.conferenceId]);
   const register = useMutation({
     mutationFn: async () => (await apiClient.post<{ created: boolean; circuit: Circuit }>(`${H}/circuits`, {
-      name: f.name, conferenceId: f.conferenceId, districtId: f.districtId, ...(f.location.trim() && { location: f.location.trim() }),
+      name: f.name, identificationNumber: f.identificationNumber.trim().toUpperCase(), conferenceId: f.conferenceId, districtId: f.districtId, ...(f.location.trim() && { location: f.location.trim() }),
       firstChurch: { name: f.churchName }, secretary: { firstName: f.first, lastName: f.last, email: f.email, ...(f.phone.trim() && { phone: f.phone.trim() }) },
     }, { headers: { 'Idempotency-Key': key } })).data,
     onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ['circuits'] }); setOpen(r.circuit.id); },
   });
   const resend = useMutation({ mutationFn: (id: string) => apiClient.post(`${H}/circuits/${id}/secretary-invitation`) });
   const canRegister = (units.data?.districts.length ?? 0) > 0;
-  const ready = f.name.trim().length >= 2 && f.conferenceId && f.districtId && f.churchName.trim().length >= 2 && f.first.trim() && f.last.trim() && /\S+@\S+\.\S+/.test(f.email);
+  const identifierValid = /^[A-Z0-9][A-Z0-9._/-]{1,39}$/i.test(f.identificationNumber.trim());
+  const ready = f.name.trim().length >= 2 && identifierValid && f.conferenceId && f.districtId && f.churchName.trim().length >= 2 && f.first.trim() && f.last.trim() && /\S+@\S+\.\S+/.test(f.email);
 
   return (
     <MainLayout>
@@ -84,7 +85,9 @@ export const CircuitOnboardingPage = () => {
             {register.error && <ErrorNotice message={getApiErrorMessage(register.error)} />}
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label="Circuit name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+              <FormField label="Circuit identifier" value={f.identificationNumber} onChange={(e) => setF({ ...f, identificationNumber: e.target.value })} hint="A unique code, for example HARARE-EAST-01." />
               <FormField label="Location" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} />
+              <span />
               <label className="block text-sm font-medium text-gray-700">Conference
                 <select className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" value={f.conferenceId} onChange={(e) => setF({ ...f, conferenceId: e.target.value, districtId: '' })}>
                   <option value="">Choose…</option>{units.data?.conferences.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

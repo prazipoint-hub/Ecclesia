@@ -14,7 +14,7 @@ export const FormSelect = ({ label, options, error, placeholder, id, className, 
   const fieldId = id ?? generatedId;
   return (
     <div className={className}>
-      <label htmlFor={fieldId} className="mb-1 block text-sm font-medium text-gray-700">
+      <label htmlFor={fieldId} className="mb-1.5 block text-xs font-semibold text-gray-700">
         {label}
       </label>
       <select

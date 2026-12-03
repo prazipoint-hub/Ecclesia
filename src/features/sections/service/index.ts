@@ -3,6 +3,8 @@ import { Section } from '@prisma/client';
 import { AuthorizedUser } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
 import { prisma } from '@/database';
+import { appointmentService } from '@/features/leadership/service/appointments';
+import { assertAt, allowedAt } from '@/features/access/service/scope';
 
 export class SectionService {
   /**
@@ -34,12 +36,10 @@ export class SectionService {
     },
     user: AuthorizedUser
   ): Promise<Section> {
-    if (!user.permissions.includes('section:create')) {
-      throw new Error('Unauthorized: section:create permission required');
-    }
-
-    if (data.churchId !== user.churchId && !user.permissions.includes('section:create:all_churches')) {
-      throw new Error('Unauthorized: cannot create section in another church');
+    // This named administrator permission is deliberately global; ordinary
+    // section creation still resolves at the target Church.
+    if (!user.permissions.includes('section:create:all_churches')) {
+      await assertAt(user, 'section:create', { type: 'CHURCH', id: data.churchId });
     }
 
     const section = await sectionRepository.create({
@@ -74,13 +74,13 @@ export class SectionService {
     },
     user: AuthorizedUser
   ) {
-    if (!user.permissions.includes('section:manage')) {
-      throw new Error('Unauthorized: section:manage permission required');
-    }
-
-    // Verify section exists and user can access
-    const section = await sectionRepository.findById(data.sectionId, user);
+    // Load first: caller-supplied Church/Section values are never authority.
+    const section = await prisma.section.findUnique({ where: { id: data.sectionId } });
     if (!section) {
+      throw new Error('Section not found');
+    }
+    if (!(await allowedAt(user, 'section:manage', { type: 'SECTION', id: section.id }))) {
+      // Keep the existing non-disclosing contract for an altered Section id.
       throw new Error('Section not found');
     }
 
@@ -99,31 +99,43 @@ export class SectionService {
       create: { id: uuidv4(), churchId: section.churchId, name: roleName },
     });
 
-    // End any existing assignment with this position in this section
-    await prisma.leadershipAssignment.updateMany({
+    // End the prior canonical appointment; historical legacy assignments are intentionally read-only.
+    await prisma.appointment.updateMany({
       where: {
+        churchId: section.churchId,
         sectionId: data.sectionId,
-        position: data.position,
-        endDate: null,
+        position: { code: `SECTION_${data.position}` },
+        status: 'ACTIVE',
+        OR: [{ termEnd: null }, { termEnd: { gt: data.effectiveDate || new Date() } }],
       },
       data: {
-        endDate: new Date(),
+        termEnd: data.effectiveDate || new Date(), status: 'ENDED',
       },
     });
 
-    // Create new assignment
-    const assignment = await prisma.leadershipAssignment.create({
+    const position = await prisma.positionDefinition.upsert({
+      where: { churchId_code: { churchId: section.churchId, code: `SECTION_${data.position}` } },
+      update: { mappedRoleId: role.id },
+      create: { churchId: section.churchId, code: `SECTION_${data.position}`, name: roleName, groupName: 'Section leadership', scopeKind: 'SECTION', allowMultiple: false, mappedRoleId: role.id },
+    });
+
+    // Create the replacement as an appointment; a linked account receives only this section-scoped role.
+    const assignment = await prisma.appointment.create({
       data: {
-        id: uuidv4(),
         churchId: section.churchId,
         memberId: data.memberId,
-        roleId: role.id,
+        positionId: position.id,
+        scopeType: 'SECTION',
+        scopeId: data.sectionId,
         sectionId: data.sectionId,
-        position: data.position,
-        startDate: data.effectiveDate || new Date(),
-        endDate: null,
+        termStart: data.effectiveDate || new Date(),
+        status: 'ACTIVE',
+        createdBy: user.id,
+        approvedBy: user.id,
+        approvedAt: new Date(),
       },
     });
+    await appointmentService.syncGrantsForMember(data.memberId);
 
     // Audit log
     await this.logAudit({

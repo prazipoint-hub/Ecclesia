@@ -32,7 +32,13 @@ export class RoleService {
   async get(user: AuthorizedUser, id: string) {
     require(user, 'admin:role:manage');
     const role = await this.find(user, id);
-    const assignees = await repository.activeAssignmentsForRole(user.churchId, id, new Date());
+    const assignments = await repository.activeAssignmentsForRole(user.churchId, id, new Date());
+    const assignees = (assignments ?? []).map((assignment) => ({
+      id: assignment.id,
+      member: assignment.member,
+      position: assignment.position.name,
+      startDate: assignment.termStart,
+    }));
     return { ...this.view(role, user), assignees };
   }
 

@@ -18,7 +18,13 @@ export const SectionDashboardPage = () => {
           {!d.members && !d.attendance && !d.finance && <p className="text-sm text-gray-500">Nothing on this dashboard is available for your role.</p>}
           {d.members && <MembersBlockView data={d.members} title="Section members" />}
           {d.attendance && <AttendanceBlockView data={d.attendance} />}
-          {d.finance && <Block title="Section finance, last 6 months"><IncomeSpendingBars months={d.finance.months} /></Block>}
+          {d.finance && (
+            <div className="space-y-4">
+              {Object.entries(d.finance.monthsByCurrency ?? { USD: d.finance.months }).map(([currency, months]) => (
+                <Block key={currency} title={`Section finance, last 6 months (${currency})`}><IncomeSpendingBars months={months} /></Block>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </Shell>

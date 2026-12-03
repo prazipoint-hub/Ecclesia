@@ -1,10 +1,15 @@
 import { Response } from 'express';
 import { sectionFinanceService } from '../service';
-import { CreateSectionReceiptSchema, CreateSectionExpenditureSchema, PendingListQuerySchema } from '../types';
+import { CompleteSectionAuditSchema, CreateSectionReceiptSchema, CreateSectionExpenditureSchema, PendingListQuerySchema, StartSectionAuditSchema } from '../types';
+import { sectionAuditService } from '../service/audits';
 import { AuthRequest } from '@/types';
 import { handleError } from '@/utils/errorHandler';
 
 export class SectionFinanceController {
+  async printReceipt(req: AuthRequest, res: Response): Promise<void> { try { res.json(await sectionFinanceService.receiptForPrint(req.params.sectionId, req.params.receiptId, req.user!)); } catch (error) { handleError(error, res); } }
+  async listAudits(req: AuthRequest, res: Response): Promise<void> { try { res.json(await sectionAuditService.list(req.user!, req.params.sectionId)); } catch (error) { handleError(error, res); } }
+  async startAudit(req: AuthRequest, res: Response): Promise<void> { try { res.status(201).json(await sectionAuditService.start(req.user!, req.params.sectionId, StartSectionAuditSchema.parse(req.body))); } catch (error) { handleError(error, res); } }
+  async completeAudit(req: AuthRequest, res: Response): Promise<void> { try { res.json(await sectionAuditService.complete(req.user!, req.params.sectionId, req.params.auditId, CompleteSectionAuditSchema.parse(req.body))); } catch (error) { handleError(error, res); } }
   /**
    * GET /api/v2/sections/:sectionId/finance/dashboard
    */

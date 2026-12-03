@@ -25,7 +25,7 @@ export const ExpensePolicyPage = () => {
   const bad = threshold.trim() !== '' && !(Number(threshold) > 0);
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Spending approval rules" subtitle="Applies to church, section, circuit and district expenditures. Nobody can approve or pay their own request, whatever is set here." />
         <FinanceNav />
         {!has('finance:view') ? <NoAccess permission="finance:view" /> : q.isLoading ? <LoadingBlock /> : q.error ? <ErrorBlock error={q.error} /> : (

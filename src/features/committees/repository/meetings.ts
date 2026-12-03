@@ -40,7 +40,7 @@ export class MeetingRepository {
   }
 
   findDecision(id: string) {
-    return prisma.committeeDecision.findUnique({ where: { id }, include: { meeting: { select: { id: true, churchId: true, minutesLockedAt: true, status: true } } } });
+    return prisma.committeeDecision.findUnique({ where: { id }, include: { meeting: { select: { id: true, churchId: true, committeeId: true, minutesLockedAt: true, status: true } } } });
   }
 
   updateDecision(id: string, data: Prisma.CommitteeDecisionUncheckedUpdateInput) {

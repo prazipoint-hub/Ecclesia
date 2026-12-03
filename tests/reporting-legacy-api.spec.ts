@@ -71,9 +71,9 @@ describe('financial reports', () => {
     expect(prisma.receipt.aggregate.mock.calls[0][0].where.organizationId).toBe('org-1');
     expect(ok.body.data.scope).toBe('Organization: org-1');
     prisma.organization.findUnique.mockResolvedValue({ id: 'org-1', churchId: 'church-2' });
-    expect((await postFin(fin({ organizationId: 'org-1' }), 'report:view:financial', 'report:view:organization_finance')).status).toBe(404);
+    expect((await postFin(fin({ organizationId: 'org-1' }), 'report:view:financial', 'report:view:organization_finance')).status).toBe(403);
     prisma.organization.findUnique.mockResolvedValue(null);
-    expect((await postFin(fin({ organizationId: 'org-1' }), 'report:view:financial', 'report:view:organization_finance')).status).toBe(404);
+    expect((await postFin(fin({ organizationId: 'org-1' }), 'report:view:financial', 'report:view:organization_finance')).status).toBe(403);
   });
 
   test('section scope reads section ledgers and needs its own permission', async () => {
@@ -86,13 +86,13 @@ describe('financial reports', () => {
     expect(prisma.receipt.aggregate).not.toHaveBeenCalled();
     expect(prisma.sectionExpenditure.aggregate.mock.calls[0][0].where).toMatchObject({ sectionId: 'sec-1', status: 'PAID' });
     prisma.section.findUnique.mockResolvedValue({ id: 'sec-1', churchId: 'church-2' });
-    expect((await postFin(fin({ sectionId: 'sec-1' }), 'report:view:financial', 'report:view:section_finance')).status).toBe(404);
+    expect((await postFin(fin({ sectionId: 'sec-1' }), 'report:view:financial', 'report:view:section_finance')).status).toBe(403);
   });
 
   test('another church is refused without the cross-church permission', async () => {
     expect([401, 403]).toContain((await postFin(fin({ churchId: 'church-2' }))).status);
     expect(prisma.receipt.aggregate).not.toHaveBeenCalled();
-    expect((await postFin(fin({ churchId: 'church-2' }), 'report:view:financial', 'report:view:all_churches')).status).toBe(200);
+    expect((await postFin(fin({ churchId: 'church-2' }), 'report:view:financial', 'report:view:all_churches')).status).toBe(403);
   });
 
   test('trial balance, receipt detail and expenditure detail query the right tables', async () => {
@@ -305,7 +305,7 @@ describe('administrative reports', () => {
   });
 
   // A section or organisation from another church (or one that does not exist) must not be readable by naming it
-  // next to the caller's own churchId. The report answers 404 and no report query runs.
+  // next to the caller's own churchId. The scoped boundary answers 403 and no report query runs.
   const leaks: Array<[string, object, () => unknown[]]> = [
     ['membership detail of a foreign section', { reportType: 'MEMBERSHIP_DETAIL', sectionId: 'foreign-sec' }, () => prisma.member.findMany.mock.calls],
     ['membership summary of a foreign section', { reportType: 'MEMBERSHIP_SUMMARY', sectionId: 'foreign-sec' }, () => prisma.member.count.mock.calls],
@@ -314,21 +314,21 @@ describe('administrative reports', () => {
     ['membership summary of a foreign organisation', { reportType: 'MEMBERSHIP_SUMMARY', organizationId: 'foreign-org' }, () => prisma.organizationMembership.count.mock.calls],
   ];
   for (const [name, body, calls] of leaks) {
-    test(`${name} is a 404 and nothing is queried`, async () => {
+    test(`${name} is denied and nothing is queried`, async () => {
       prisma.section.findUnique.mockResolvedValue({ id: 'foreign-sec', churchId: 'church-2' });
       prisma.organization.findUnique.mockResolvedValue({ id: 'foreign-org', churchId: 'church-2' });
       const res = await postAdm(adm(body));
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(403);
       expect(calls()).toHaveLength(0);
       expect(prisma.auditLog.create).not.toHaveBeenCalled();
     });
   }
 
-  test('an unknown section or organisation is a 404 too', async () => {
+  test('an unknown section or organisation is denied before report generation', async () => {
     prisma.section.findUnique.mockResolvedValue(null);
     prisma.organization.findUnique.mockResolvedValue(null);
-    expect((await postAdm(adm({ sectionId: 'nope' }))).status).toBe(404);
-    expect((await postAdm(adm({ organizationId: 'nope' }))).status).toBe(404);
+    expect((await postAdm(adm({ sectionId: 'nope' }))).status).toBe(403);
+    expect((await postAdm(adm({ organizationId: 'nope' }))).status).toBe(403);
   });
 });
 

@@ -12,8 +12,7 @@ type EventRow = NonNullable<Awaited<ReturnType<typeof repository.findEvent>>>;
 export class CheckInService {
   /** The code shown at the door. It stays valid until check-in closes. */
   async eventQr(user: AuthorizedUser, eventId: string) {
-    require(user, 'event:qr:generate');
-    const event = await eventInChurch(user, eventId);
+    const event = await eventInChurch(user, eventId, 'event:qr:generate');
     await this.assertOpenForCheckIn(event, false);
     const { closes } = await checkInWindow(user.churchId, event);
     const { token, expiresAt } = signQr({ typ: 'event', eventId: event.id, churchId: user.churchId } satisfies EventQrPayload, (closes.getTime() - Date.now()) / 1000);
@@ -39,24 +38,21 @@ export class CheckInService {
 
   /** An usher scans the member's badge. */
   async scanBadge(user: AuthorizedUser, eventId: string, token: string) {
-    require(user, 'event:checkin:manage');
     const payload = verifyQr<BadgeQrPayload>(token, 'badge');
     if (payload.churchId !== user.churchId) throw new ValidationError('This QR code is invalid or has expired');
-    const event = await eventInChurch(user, eventId);
+    const event = await eventInChurch(user, eventId, 'event:checkin:manage');
     return this.checkIn(user, event, payload.memberId, 'QR');
   }
 
   async manual(user: AuthorizedUser, eventId: string, input: ManualCheckInInput) {
-    require(user, 'event:checkin:manage');
-    const event = await eventInChurch(user, eventId);
+    const event = await eventInChurch(user, eventId, 'event:checkin:manage');
     const member = input.memberId ? await repository.findMember(user.churchId, input.memberId) : await repository.findMemberByNumber(user.churchId, input.membershipNumber!);
     if (!member) throw new NotFoundError('Member');
     return this.checkIn(user, event, member.id, input.method);
   }
 
   async list(user: AuthorizedUser, eventId: string, query: { skip: number; take: number }) {
-    require(user, 'event:checkin:manage');
-    await eventInChurch(user, eventId);
+    await eventInChurch(user, eventId, 'event:checkin:manage');
     return repository.listCheckIns(eventId, query);
   }
 

@@ -2,7 +2,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@
 import type { AuthorizedUser } from '@/types';
 import { pastoralCareRepository as repository } from '../repository';
 import type { SubmitPrayerInput, UpdatePrayerInput } from '../types';
-import { actorOf, audit, auditStrict, require } from './common';
+import { actorOf, audit, auditStrict, has, require } from './common';
 
 const L4 = 'pastoral:l4:access';
 const REDACTED = '[Confidential - open the request with a justification to read it]';
@@ -34,8 +34,8 @@ export class PrayerService {
   }
 
   async list(user: AuthorizedUser, query: { status?: string; memberId?: string; skip: number; take: number }) {
-    require(user, 'pastoral:prayer:view');
-    const visibility = user.permissions.includes(L4) ? undefined : { not: 'CONFIDENTIAL' };
+    await require(user, 'pastoral:prayer:view');
+    const visibility = (await has(user, L4)) ? undefined : { not: 'CONFIDENTIAL' };
     const where = {
       churchId: user.churchId,
       ...(visibility ? { visibility } : {}),
@@ -51,20 +51,20 @@ export class PrayerService {
     if (!prayer) throw new NotFoundError('Prayer request');
     const owner = prayer.memberId === user.memberId;
     if (owner) return prayer;
-    require(user, 'pastoral:prayer:view');
+    await require(user, 'pastoral:prayer:view');
     if (prayer.visibility !== 'CONFIDENTIAL') return prayer;
-    if (!user.permissions.includes(L4)) throw new NotFoundError('Prayer request'); // do not reveal that it exists
+    if (!(await has(user, L4))) throw new NotFoundError('Prayer request'); // do not reveal that it exists
     if (!justification) throw new ValidationError('A justification of at least 10 characters is required to read a confidential request');
     await auditStrict(user, 'CONFIDENTIAL_PRAYER_VIEWED', 'PRAYER_REQUEST', id, { memberId: prayer.memberId, justification });
     return prayer;
   }
 
   async updateStatus(user: AuthorizedUser, id: string, input: UpdatePrayerInput) {
-    require(user, 'pastoral:prayer:manage');
+    await require(user, 'pastoral:prayer:manage');
     actorOf(user);
     const prayer = await repository.findPrayer(user.churchId, id);
     if (!prayer) throw new NotFoundError('Prayer request');
-    if (prayer.visibility === 'CONFIDENTIAL' && !user.permissions.includes(L4)) throw new ForbiddenError(`Forbidden: ${L4} permission required`);
+    if (prayer.visibility === 'CONFIDENTIAL' && !(await has(user, L4))) throw new ForbiddenError(`Forbidden: ${L4} permission required`);
     if (prayer.status === 'CLOSED') throw new ConflictError('This prayer request is already closed');
     if (input.status === 'CLOSED' && !input.closedReason) throw new ValidationError('Say why the request is being closed');
     if (input.status === prayer.status) return prayer;

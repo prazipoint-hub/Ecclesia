@@ -28,6 +28,7 @@ export interface TemplateList {
 
 export type BroadcastStatus = 'DRAFT' | 'SCHEDULED' | 'SENDING' | 'SENT' | 'FAILED' | 'CANCELLED';
 export type BroadcastChannel = 'IN_APP' | 'EMAIL' | 'SMS';
+export type NotificationCapabilities = { sms: { available: boolean; provider: 'BULKIT' | null } };
 
 export type Audience = { type: 'ALL' } | { type: 'SECTIONS' | 'ORGANIZATIONS'; ids: string[] };
 
@@ -78,7 +79,7 @@ export const CHANNEL_LABELS: Record<NotificationChannel, string> = {
 };
 
 export const CHANNEL_NOTES: Partial<Record<NotificationChannel, string>> = {
-  SMS: 'not available yet',
+  SMS: 'not configured',
   PUSH: 'coming soon',
 };
 

@@ -29,7 +29,7 @@ export const ProfileReviewPage = () => {
   if (!canReview && !canReport && !canConfigure) return <MainLayout><NoAccess permission="member:profile:review" /></MainLayout>;
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Profile reviews and completion" subtitle="Approve sensitive corrections and see how complete member profiles are. Counts only; no personal details are listed." />
         {canReview && (
           <section className={card}>

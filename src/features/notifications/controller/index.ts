@@ -26,6 +26,10 @@ const guarded = (handler: Handler): Handler => async (req, res) => {
 };
 
 export class NotificationController {
+  getCapabilities = guarded(async (_req, res) => {
+    res.json(notificationService.getCapabilities());
+  });
+
   getPreferences = guarded(async (req, res) => {
     res.json(await notificationService.getPreferences(req.user!));
   });

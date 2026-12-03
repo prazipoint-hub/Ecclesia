@@ -1,24 +1,33 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/database';
 import { AuthorizedUser } from '@/types';
-import { ConflictError } from '@/types/errors';
+import { ConflictError, ValidationError } from '@/types/errors';
 import { v4 as uuidv4 } from 'uuid';
 import { mainChurchFinanceRepository } from '../repository';
 import { gate as approvalGate, assertPayer } from '@/features/finance/shared/approvalPolicy';
+import { assertAt } from '@/features/access/service/scope';
+import { postCollection } from '@/features/accounting/service/collectionPosting';
 
 export class MainChurchFinanceService {
+  /** Reprint is a read-only retrieval of the original receipt; it never posts again. */
+  async receiptForPrint(churchId: string, receiptId: string, user: AuthorizedUser) {
+    await assertAt(user, 'finance:view', { type: 'CHURCH', id: churchId });
+    const receipt = await prisma.receipt.findFirst({ where: { id: receiptId, churchId }, include: { church: { select: { name: true } }, member: { select: { firstName: true, lastName: true } } } });
+    if (!receipt) throw new Error('Receipt not found');
+    const cashier = receipt.recordedBy ? await prisma.user.findUnique({ where: { id: receipt.recordedBy }, select: { email: true, member: { select: { firstName: true, lastName: true } } } }) : null;
+    return { ...receipt, scopeType: 'CHURCH', scopeName: receipt.church.name, churchName: receipt.church.name, payerName: receipt.member ? `${receipt.member.firstName} ${receipt.member.lastName}` : null, cashierName: cashier?.member ? `${cashier.member.firstName} ${cashier.member.lastName}` : cashier?.email ?? null, sessionNumber: receipt.cashSessionId };
+  }
+
   async getChurchFinanceDashboard(churchId: string, user: AuthorizedUser) {
     const church = await prisma.church.findUnique({
       where: { id: churchId },
     });
 
-    if (!church || church.id !== user.churchId) {
+    if (!church) {
       throw new Error('Unauthorized: church not found or user not in same church');
     }
 
-    if (!user.permissions.includes('finance:view')) {
-      throw new Error('Unauthorized: finance:view permission required');
-    }
+    await assertAt(user, 'finance:view', { type: 'CHURCH', id: churchId });
 
     const summary = await mainChurchFinanceRepository.getFinancialSummary(churchId);
     const { receipts } = await mainChurchFinanceRepository.listReceiptsByChurch(churchId, { take: 10 });
@@ -46,12 +55,10 @@ export class MainChurchFinanceService {
     user: AuthorizedUser,
     idempotencyKey?: string
   ) {
-    if (!user.permissions.includes('finance:receipt:create')) {
-      throw new Error('Unauthorized: finance:receipt:create permission required');
-    }
+    await assertAt(user, 'finance:receipt:create', { type: 'CHURCH', id: data.churchId });
 
     const church = await prisma.church.findUnique({ where: { id: data.churchId } });
-    if (!church || church.id !== user.churchId) {
+    if (!church) {
       throw new Error('Unauthorized: church not found or user not in same church');
     }
 
@@ -120,6 +127,20 @@ export class MainChurchFinanceService {
               recordedBy: user.id,
             },
           });
+          await postCollection(tx, {
+            churchId: data.churchId,
+            source: 'RECEIPT',
+            sourceId: receipt.id,
+            receiptNumber: receipt.receiptNumber,
+            issuedAt: receipt.issuedAt,
+            amount: receipt.amount,
+            currency: receipt.currency,
+            incomeType: receipt.incomeType,
+            paymentMethod: receipt.paymentMethod,
+            reference: receipt.reference,
+            fundId: receipt.fundId,
+            createdBy: user.id,
+          });
           await tx.auditLog.create({
             data: {
               id: uuidv4(),
@@ -159,18 +180,18 @@ export class MainChurchFinanceService {
       churchId: string;
       fundId: string;
       amount: number;
+      currency?: string;
       purpose: string;
       category: string;
       description?: string;
+      attachments?: Array<{ name: string; type: string; dataUrl: string }>;
     },
     user: AuthorizedUser
   ) {
-    if (!user.permissions.includes('finance:expenditure:create')) {
-      throw new Error('Unauthorized: finance:expenditure:create permission required');
-    }
+    await assertAt(user, 'finance:expenditure:create', { type: 'CHURCH', id: data.churchId });
 
     const church = await prisma.church.findUnique({ where: { id: data.churchId } });
-    if (!church || church.id !== user.churchId) {
+    if (!church) {
       throw new Error('Unauthorized: church not found or user not in same church');
     }
 
@@ -182,11 +203,25 @@ export class MainChurchFinanceService {
     const fund = await prisma.fund.findFirst({ where: { id: data.fundId, churchId: data.churchId } });
     if (!fund) throw new Error('Fund not found');
     if (fund.isActive === false) throw new Error('Invalid: this fund is inactive and cannot be spent from');
+    // Ring-fenced funds are deliberately fail-closed. Pre-existing restricted
+    // funds without a recorded purpose remain visible, but cannot be spent
+    // until an authorised fund manager records their permitted purpose.
+    if (fund.isRestricted) {
+      const permitted = fund.restrictionPurpose?.trim();
+      if (!permitted) throw new ValidationError('Restricted fund has no permitted purpose configured');
+      if (!data.purpose.toLocaleLowerCase().includes(permitted.toLocaleLowerCase())) {
+        throw new ValidationError('Restricted fund may only be used for its permitted purpose');
+      }
+    }
 
     const summary = await mainChurchFinanceRepository.getFinancialSummary(data.churchId);
-    if (summary.currentBalance < data.amount) {
+    const requestedCurrency = (data.currency ?? 'USD').toUpperCase();
+    const available = Array.isArray(summary.byCurrency)
+      ? summary.byCurrency.find((row) => row.currency === requestedCurrency)?.currentBalance ?? 0
+      : requestedCurrency === 'USD' ? summary.currentBalance : 0;
+    if (available < data.amount) {
       throw new Error(
-        `Insufficient church balance. Available: $${summary.currentBalance}, Requested: $${data.amount}`
+        `Insufficient church balance. Available: ${requestedCurrency} ${available.toFixed(2)}, Requested: ${requestedCurrency} ${data.amount.toFixed(2)}`
       );
     }
 
@@ -196,11 +231,15 @@ export class MainChurchFinanceService {
       fundId: data.fundId,
       requestedBy: user.memberId,
       amount: data.amount,
+      currency: (data.currency ?? 'USD').toUpperCase(),
       purpose: data.purpose,
       category: data.category,
       status: 'SUBMITTED',
       createdAt: new Date(),
     });
+    if (data.attachments?.length) {
+      await prisma.$executeRaw`UPDATE Expenditure SET attachments = ${JSON.stringify(data.attachments)} WHERE id = ${expenditure.id}`;
+    }
 
     await prisma.auditLog.create({
       data: {
@@ -220,13 +259,11 @@ export class MainChurchFinanceService {
 
   async listPendingExpenditures(churchId: string, user: AuthorizedUser, options?: { skip?: number; take?: number }) {
     const church = await prisma.church.findUnique({ where: { id: churchId } });
-    if (!church || church.id !== user.churchId) {
+    if (!church) {
       throw new Error('Unauthorized: church not found or user not in same church');
     }
 
-    if (!user.permissions.includes('finance:expenditure:approve')) {
-      throw new Error('Unauthorized: finance:expenditure:approve permission required');
-    }
+    await assertAt(user, 'finance:expenditure:approve', { type: 'CHURCH', id: churchId });
 
     const { expenditures, total } = await mainChurchFinanceRepository.listPendingExpenditures(churchId, options);
 
@@ -241,13 +278,28 @@ export class MainChurchFinanceService {
 
   /** Church expenditures by status, with how many people have approved so far (for the two-approver rule). */
   async listExpenditures(churchId: string, user: AuthorizedUser, status?: string) {
-    if (churchId !== user.churchId) throw new Error('Unauthorized: church not found or user not in same church');
-    if (!user.permissions.includes('finance:view')) throw new Error('Unauthorized: finance:view permission required');
+    await assertAt(user, 'finance:view', { type: 'CHURCH', id: churchId });
     const allowed = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'PAID'];
-    const rows = await prisma.expenditure.findMany({ where: { churchId, ...(status && allowed.includes(status) ? { status } : {}) }, orderBy: { createdAt: 'desc' }, take: 200 });
-    const approvals = rows.length ? await prisma.expenditureApproval.groupBy({ by: ['expenditureId'], where: { kind: 'CHURCH', expenditureId: { in: rows.map((r) => r.id) }, decision: 'APPROVED' }, _count: { _all: true } }) : [];
-    const n = new Map(approvals.map((a) => [a.expenditureId, a._count._all]));
-    return rows.map((r) => ({ id: r.id, fundId: r.fundId, amount: Number(r.amount), purpose: r.purpose, category: r.category, status: r.status, requestedAt: r.requestedAt, approvedAt: r.approvedAt, paidAt: r.paidAt, approvalsRecorded: n.get(r.id) ?? 0 }));
+    const rows = await prisma.expenditure.findMany({ where: { churchId, ...(status && allowed.includes(status) ? { status } : {}) }, include: { requestedByMember: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: 'desc' }, take: 200 });
+    const approvals = rows.length ? await prisma.expenditureApproval.findMany({ where: { kind: 'CHURCH', expenditureId: { in: rows.map((r) => r.id) } }, orderBy: { createdAt: 'asc' } }) : [];
+    const groupedApprovals = rows.length ? await prisma.expenditureApproval.groupBy({ by: ['expenditureId'], where: { kind: 'CHURCH', expenditureId: { in: rows.map((r) => r.id) }, decision: 'APPROVED' }, _count: { _all: true } }) : [];
+    const approvers = approvals.length ? await prisma.user.findMany({ where: { id: { in: approvals.map((approval) => approval.approverId) } }, select: { id: true, email: true, member: { select: { firstName: true, lastName: true } } } }) : [];
+    let attachmentRows: Array<{ id: string; attachments: string | null }> = [];
+    if (rows.length) {
+      try {
+        attachmentRows = await prisma.$queryRaw<Array<{ id: string; attachments: string | null }>>(Prisma.sql`SELECT id, attachments FROM Expenditure WHERE id IN (${Prisma.join(rows.map((row) => row.id))})`) ?? [];
+      } catch {
+        // Compatibility with a pre-migration/read-only client: core expenditure
+        // details remain available while attachments safely degrade to empty.
+      }
+    }
+    const attachmentById = new Map(attachmentRows.map((row) => [row.id, typeof row.attachments === 'string' ? JSON.parse(row.attachments) : row.attachments ?? []]));
+    const approverName = new Map(approvers.map((approver) => [approver.id, approver.member ? `${approver.member.firstName} ${approver.member.lastName}` : approver.email]));
+    return rows.map((r) => {
+      const history = approvals.filter((approval) => approval.expenditureId === r.id).map((approval) => ({ decision: approval.decision, notes: approval.notes, createdAt: approval.createdAt, approver: approverName.get(approval.approverId) ?? 'Authorised reviewer' }));
+      const recorded = groupedApprovals.find((group) => group.expenditureId === r.id)?._count._all ?? history.filter((item) => item.decision === 'APPROVED').length;
+      return { id: r.id, fundId: r.fundId, amount: Number(r.amount), currency: r.currency, purpose: r.purpose, category: r.category, attachments: attachmentById.get(r.id) ?? [], requester: r.requestedByMember ? `${r.requestedByMember.firstName} ${r.requestedByMember.lastName}` : r.requestedBy, status: r.status, requestedAt: r.requestedAt, approvedAt: r.approvedAt, paidAt: r.paidAt, approvalsRecorded: recorded, approvalHistory: history };
+    });
   }
 
   async approveChurchExpenditure(
@@ -257,10 +309,6 @@ export class MainChurchFinanceService {
     user: AuthorizedUser,
     churchId?: string
   ) {
-    if (!user.permissions.includes('finance:expenditure:approve')) {
-      throw new Error('Unauthorized: finance:expenditure:approve permission required');
-    }
-
     const expenditure = await prisma.expenditure.findUnique({
       where: { id: expenditureId },
     });
@@ -272,10 +320,11 @@ export class MainChurchFinanceService {
     if (churchId && expenditure.churchId !== churchId) {
       throw new Error('Expenditure does not belong to the provided church');
     }
+    await assertAt(user, 'finance:expenditure:approve', { type: 'CHURCH', id: expenditure.churchId });
 
     const church = await prisma.church.findUnique({ where: { id: expenditure.churchId } });
-    if (!church || church.id !== user.churchId) {
-      throw new Error('Unauthorized: church not found or user not in same church');
+    if (!church) {
+      throw new Error('Church not found');
     }
 
     if (expenditure.status !== 'SUBMITTED') {
@@ -321,10 +370,6 @@ export class MainChurchFinanceService {
     user: AuthorizedUser,
     churchId?: string
   ) {
-    if (!user.permissions.includes('finance:payment:create')) {
-      throw new Error('Unauthorized: finance:payment:create permission required');
-    }
-
     const expenditure = await prisma.expenditure.findUnique({ where: { id: expenditureId } });
     if (!expenditure) {
       throw new Error('Expenditure not found');
@@ -333,11 +378,7 @@ export class MainChurchFinanceService {
     if (churchId && expenditure.churchId !== churchId) {
       throw new Error('Expenditure does not belong to the provided church');
     }
-
-    // A user may only pay their own church's expenditures, whatever church id the URL names.
-    if (expenditure.churchId !== user.churchId) {
-      throw new Error('Unauthorized: expenditure belongs to another church');
-    }
+    await assertAt(user, 'finance:payment:create', { type: 'CHURCH', id: expenditure.churchId });
 
     if (expenditure.status !== 'APPROVED') {
       throw new Error('Can only pay approved expenditures');

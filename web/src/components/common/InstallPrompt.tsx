@@ -7,7 +7,7 @@ export const InstallPrompt = () => {
   const { canInstall, install, dismiss } = useInstallPrompt();
   if (!canInstall) return null;
   return (
-    <div role="dialog" aria-label={t('pwa.installTitle')} className="fixed bottom-4 left-4 right-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-md border border-gray-200 bg-white p-4 shadow-lg">
+    <div role="dialog" aria-label={t('pwa.installTitle')} className="fixed bottom-4 left-4 right-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-card border border-gray-300 bg-white p-4 shadow-modal">
       <Download className="h-5 w-5 shrink-0 text-primary-600" />
       <div className="flex-1 text-sm">
         <p className="font-medium text-gray-900">{t('pwa.installTitle')}</p>

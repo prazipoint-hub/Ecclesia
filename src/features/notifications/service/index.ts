@@ -25,6 +25,15 @@ function require(user: AuthorizedUser, permission: string): void {
 export class NotificationService {
   constructor(private readonly dispatcher: NotificationDispatcher = notificationDispatcher) {}
 
+  getCapabilities() {
+    return {
+      sms: {
+        available: this.dispatcher.smsAvailable,
+        provider: this.dispatcher.smsAvailable ? 'BULKIT' : null,
+      },
+    };
+  }
+
   private requireMemberId(user: AuthorizedUser): string {
     if (!user.memberId) throw new ForbiddenError('Forbidden: your account is not linked to a member profile');
     return user.memberId;

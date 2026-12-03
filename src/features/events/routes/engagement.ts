@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { authenticate } from '@/middleware/auth';
-import { authorize } from '@/middleware/authorization';
+import { authorizeOrScoped } from '@/middleware/authorization';
 import { eventEngagementController as c } from '../controller/engagement';
 
 /** Mounted before the core events router so these fixed paths are never read as an event id. */
@@ -20,23 +20,23 @@ router.post('/:eventId/register', c.registerSelf);
 router.delete('/:eventId/register', c.cancelSelf);
 
 // Staff
-router.get('/analytics/attendance', authorize('attendance:analytics:view'), c.attendanceAnalytics);
+router.get('/analytics/attendance', authorizeOrScoped('attendance:analytics:view'), c.attendanceAnalytics);
 
-router.get('/volunteers', authorize('volunteer:schedule:view'), c.listVolunteers);
-router.post('/volunteers', authorize('volunteer:schedule:manage'), c.assignVolunteer);
-router.put('/volunteers/:id', authorize('volunteer:schedule:manage'), c.updateVolunteer);
+router.get('/volunteers', authorizeOrScoped('volunteer:schedule:view'), c.listVolunteers);
+router.post('/volunteers', authorizeOrScoped('volunteer:schedule:manage'), c.assignVolunteer);
+router.put('/volunteers/:id', authorizeOrScoped('volunteer:schedule:manage'), c.updateVolunteer);
 
-router.get('/absences', authorize('absence:followup:manage'), c.listAbsences);
-router.post('/absences/detect', authorize('absence:followup:manage'), c.detectAbsences);
-router.put('/absences/:id/assign', authorize('absence:followup:manage'), c.assignAbsence);
-router.put('/absences/:id', authorize('absence:followup:manage'), c.updateAbsence);
+router.get('/absences', authorizeOrScoped('absence:followup:manage'), c.listAbsences);
+router.post('/absences/detect', authorizeOrScoped('absence:followup:manage'), c.detectAbsences);
+router.put('/absences/:id/assign', authorizeOrScoped('absence:followup:manage'), c.assignAbsence);
+router.put('/absences/:id', authorizeOrScoped('absence:followup:manage'), c.updateAbsence);
 
-router.get('/:eventId/qr', authorize('event:qr:generate'), c.eventQr);
-router.get('/:eventId/checkins', authorize('event:checkin:manage'), c.listCheckIns);
-router.post('/:eventId/checkin', authorize('event:checkin:manage'), c.manualCheckIn);
-router.post('/:eventId/checkin/scan', authorize('event:checkin:manage'), c.scanBadge);
-router.get('/:eventId/registrations', authorize('event:registration:manage'), c.listRegistrations);
-router.post('/:eventId/registrations', authorize('event:registration:manage'), c.registerByStaff);
-router.delete('/:eventId/registrations/:registrationId', authorize('event:registration:manage'), c.cancelByStaff);
+router.get('/:eventId/qr', authorizeOrScoped('event:qr:generate'), c.eventQr);
+router.get('/:eventId/checkins', authorizeOrScoped('event:checkin:manage'), c.listCheckIns);
+router.post('/:eventId/checkin', authorizeOrScoped('event:checkin:manage'), c.manualCheckIn);
+router.post('/:eventId/checkin/scan', authorizeOrScoped('event:checkin:manage'), c.scanBadge);
+router.get('/:eventId/registrations', authorizeOrScoped('event:registration:manage'), c.listRegistrations);
+router.post('/:eventId/registrations', authorizeOrScoped('event:registration:manage'), c.registerByStaff);
+router.delete('/:eventId/registrations/:registrationId', authorizeOrScoped('event:registration:manage'), c.cancelByStaff);
 
 export default router;

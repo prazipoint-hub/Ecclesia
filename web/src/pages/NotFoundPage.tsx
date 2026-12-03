@@ -17,7 +17,7 @@ export const NotFoundPage = () => (
         The page may have moved, or your current workspace may not include it.
       </p>
       <Link
-        className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-md bg-white px-5 py-3 font-medium text-primary-900 shadow-lg hover:bg-primary-50"
+        className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-md bg-white px-5 py-3 font-medium text-primary-900 shadow-lift hover:bg-primary-50"
         to="/"
       >
         <ArrowLeft className="h-4 w-4" /> Return to dashboard

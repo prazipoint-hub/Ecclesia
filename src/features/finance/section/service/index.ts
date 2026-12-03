@@ -5,6 +5,9 @@ import { prisma } from '@/database';
 import { AuthorizedUser } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
 import { gate as approvalGate, assertPayer } from '@/features/finance/shared/approvalPolicy';
+import { assertAt } from '@/features/access/service/scope';
+import { stagedApprovalService } from '@/features/finance/shared/stagedApproval';
+import { postCollection } from '@/features/accounting/service/collectionPosting';
 
 /**
  * SECTION FINANCE SERVICE
@@ -20,6 +23,16 @@ import { gate as approvalGate, assertPayer } from '@/features/finance/shared/app
  * 7. No automatic mixing of section and main church funds
  */
 export class SectionFinanceService {
+  /** A reprint has no financial side effect and is bounded to the original Section. */
+  async receiptForPrint(sectionId: string, receiptId: string, user: AuthorizedUser) {
+    await assertAt(user, 'section_finance:view', { type: 'SECTION', id: sectionId });
+
+    const receipt = await prisma.sectionReceipt.findFirst({ where: { id: receiptId, sectionId }, include: { section: { include: { church: { select: { name: true } } } }, member: { select: { firstName: true, lastName: true } } } });
+    if (!receipt) throw new Error('Receipt not found');
+    const cashier = receipt.issuedBy ? await prisma.user.findUnique({ where: { id: receipt.issuedBy }, select: { email: true, member: { select: { firstName: true, lastName: true } } } }) : null;
+    return { ...receipt, scopeType: 'SECTION', scopeName: receipt.section.name, churchName: receipt.section.church.name, payerName: receipt.member ? `${receipt.member.firstName} ${receipt.member.lastName}` : null, cashierName: cashier?.member ? `${cashier.member.firstName} ${cashier.member.lastName}` : cashier?.email ?? null, sessionNumber: null };
+  }
+
   /**
    * Get section financial dashboard
    * Authorization: User must have section:finance:view permission for this section
@@ -30,13 +43,16 @@ export class SectionFinanceService {
       where: { id: sectionId },
     });
 
-    if (!section || section.churchId !== user.churchId) {
+    if (!section) {
       throw new Error('Unauthorized: section not found or user not in same church');
     }
+    await assertAt(user, 'section_finance:view', { type: 'SECTION', id: sectionId });
 
-    // Check user has permission to view section finance
-    if (!user.permissions.includes('section_finance:view')) {
-      throw new Error('Unauthorized: section_finance:view permission required');
+    // A Section becomes finance-ready the first time an authorised operator opens
+    // it. The account stays isolated and never falls back to church/Circuit money.
+    const existingAccount = await sectionFinanceRepository.getSectionFinanceAccount(sectionId, { ...user, churchId: section.churchId });
+    if (!existingAccount) {
+      await sectionFinanceRepository.createFinanceAccount({ sectionId, churchId: section.churchId, openingBalance: 0, currentBalance: 0, currency: 'USD' });
     }
 
     // Get financial summary
@@ -70,22 +86,29 @@ export class SectionFinanceService {
       where: { id: sectionId },
     });
 
-    if (!section || section.churchId !== user.churchId) {
+    if (!section) {
       throw new Error('Unauthorized: section not found or user not in same church');
     }
-
-    if (!user.permissions.includes('section_expenditure:approve')) {
-      throw new Error('Unauthorized: section_expenditure:approve permission required');
-    }
+    await assertAt(user, 'section_expenditure:approve', { type: 'SECTION', id: sectionId });
 
     const { expenditures, total } = await sectionFinanceRepository.listPendingExpenditures(sectionId, {
       skip: options.skip,
       take: options.take,
     });
 
+    // The workflow is additive response state.  A missing run identifies a
+    // threshold-era request and intentionally does not invent staged history.
+    const workflows = expenditures.length
+      ? await prisma.approvalWorkflowRun.findMany({
+        where: { expenditureKind: 'SECTION', expenditureId: { in: expenditures.map((item) => item.id) } },
+        include: { steps: { orderBy: { stage: 'asc' } } },
+      })
+      : [];
+    const workflowByExpenditure = new Map((workflows ?? []).map((workflow) => [workflow.expenditureId, workflow]));
+
     return {
       sectionId,
-      expenditures,
+      expenditures: expenditures.map((expenditure) => ({ ...expenditure, workflow: workflowByExpenditure.get(expenditure.id) ?? null })),
       total,
       skip: options.skip,
       take: options.take,
@@ -110,30 +133,32 @@ export class SectionFinanceService {
     user: AuthorizedUser
   ) {
     // Authorization
-    if (!user.permissions.includes('section_receipt:create')) {
-      throw new Error('Unauthorized: section_receipt:create permission required');
-    }
+    await assertAt(user, 'section_receipt:create', { type: 'SECTION', id: data.sectionId });
 
     // Verify section exists and user is from same church
     const section = await prisma.section.findUnique({
       where: { id: data.sectionId },
     });
 
-    if (!section || section.churchId !== user.churchId) {
+    if (!section) {
       throw new Error('Unauthorized: section not found or user not in same church');
     }
 
     // Verify section finance account exists
-    let account = await sectionFinanceRepository.getSectionFinanceAccount(data.sectionId, user);
+    let account = await sectionFinanceRepository.getSectionFinanceAccount(data.sectionId, { ...user, churchId: section.churchId });
     if (!account) {
       // Initialize account if it doesn't exist
       account = await sectionFinanceRepository.createFinanceAccount({
         sectionId: data.sectionId,
-        churchId: user.churchId,
+        churchId: section.churchId,
         openingBalance: 0,
         currentBalance: 0,
         currency: data.currency,
       });
+    }
+    const accountCurrency = account.currency ?? data.currency.toUpperCase();
+    if (accountCurrency !== data.currency.toUpperCase()) {
+      throw new Error(`Section account is denominated in ${accountCurrency}; create a separate authorised account before posting ${data.currency}`);
     }
 
 
@@ -164,7 +189,22 @@ export class SectionFinanceService {
         creditAmount: data.amount,
         description: `${data.incomeType} from section`,
       }, tx);
-      await this.logAudit({ sectionId: data.sectionId, action: 'SECTION_RECEIPT_CREATED', actorId: user.id, churchId: user.churchId, changes: { receipt: created } }, tx);
+      await postCollection(tx, {
+        churchId: section.churchId,
+        source: 'SECTION_RECEIPT',
+        sourceId: created.id,
+        receiptNumber: created.receiptNumber,
+        issuedAt: created.issuedAt,
+        amount: created.amount,
+        currency: created.currency,
+        incomeType: created.incomeType,
+        paymentMethod: created.paymentMethod,
+        reference: created.reference,
+        fundId: created.fundId,
+        sectionId: data.sectionId,
+        createdBy: user.id,
+      });
+      await this.logAudit({ sectionId: data.sectionId, action: 'SECTION_RECEIPT_CREATED', actorId: user.id, churchId: section.churchId, changes: { receipt: created } }, tx);
       return created;
     }));
 
@@ -182,6 +222,7 @@ export class SectionFinanceService {
     data: {
       sectionId: string;
       amount: number;
+      currency: string;
       purpose: string;
       expenseCategory: string;
       description?: string;
@@ -190,20 +231,22 @@ export class SectionFinanceService {
     user: AuthorizedUser
   ) {
     // Authorization: must be section treasurer or authorized
-    if (!user.permissions.includes('section_expenditure:create')) {
-      throw new Error('Unauthorized: section_expenditure:create permission required');
-    }
+    await assertAt(user, 'section_expenditure:create', { type: 'SECTION', id: data.sectionId });
 
     // Verify section
     const section = await prisma.section.findUnique({
       where: { id: data.sectionId },
     });
 
-    if (!section || section.churchId !== user.churchId) {
+    if (!section) {
       throw new Error('Unauthorized: section not found');
     }
 
-    // Check available balance
+    const account = await sectionFinanceRepository.getSectionFinanceAccount(data.sectionId, user);
+    if (!account) throw new Error('Section financial account not found');
+    const accountCurrency = account.currency ?? data.currency.toUpperCase();
+    if (accountCurrency !== data.currency.toUpperCase()) throw new Error(`Section account is denominated in ${accountCurrency}`);
+    // Check available balance only within the account's single currency.
     const summary = await sectionFinanceRepository.getSectionFinancialSummary(data.sectionId);
     if (summary.currentBalance < data.amount) {
       throw new Error(
@@ -216,6 +259,7 @@ export class SectionFinanceService {
       id: uuidv4(),
       sectionId: data.sectionId,
       amount: data.amount,
+      currency: data.currency.toUpperCase(),
       purpose: data.purpose,
       expenseCategory: data.expenseCategory,
       description: data.description || null,
@@ -223,6 +267,17 @@ export class SectionFinanceService {
       status: 'SUBMITTED',
       requestedBy: user.id,
       requestedAt: new Date(),
+    });
+
+    // New requests are staged.  Legacy records deliberately have no run and
+    // continue through their existing threshold-history compatibility path.
+    const workflow = await stagedApprovalService.start({
+      workflowCode: 'SECTION',
+      expenditureId: expenditure.id,
+      expenditureKind: 'SECTION',
+      churchId: section.churchId,
+      scopeType: 'SECTION',
+      scopeId: data.sectionId,
     });
 
     // Audit log
@@ -237,7 +292,7 @@ export class SectionFinanceService {
     // Notify section leadership for approval
     await this.notifyForSectionExpenditureApproval(data.sectionId, expenditure.id);
 
-    return expenditure;
+    return { ...expenditure, workflow };
   }
 
   /**
@@ -253,10 +308,6 @@ export class SectionFinanceService {
     sectionId?: string
   ) {
     // Authorization: must have section expenditure approval permission
-    if (!user.permissions.includes('section_expenditure:approve')) {
-      throw new Error('Unauthorized: section_expenditure:approve permission required');
-    }
-
     // Fetch expenditure
     const expenditure = await prisma.sectionExpenditure.findUnique({
       where: { id: expenditureId },
@@ -269,13 +320,14 @@ export class SectionFinanceService {
     if (sectionId && expenditure.sectionId !== sectionId) {
       throw new Error('Expenditure does not belong to the provided section');
     }
+    await assertAt(user, 'section_expenditure:approve', { type: 'SECTION', id: expenditure.sectionId });
 
     // Verify section and user church match
     const section = await prisma.section.findUnique({
       where: { id: expenditure.sectionId },
     });
 
-    if (!section || section.churchId !== user.churchId) {
+    if (!section) {
       throw new Error('Unauthorized: section not found');
     }
 
@@ -289,7 +341,42 @@ export class SectionFinanceService {
       throw new Error('Cannot approve your own request');
     }
 
-    // Update status
+    const workflow = await stagedApprovalService.details('SECTION', expenditureId);
+    if (workflow) {
+      const decision = await stagedApprovalService.decide(user, {
+        expenditureKind: 'SECTION',
+        expenditureId,
+        scopeType: 'SECTION',
+        scopeId: expenditure.sectionId,
+        approved,
+        comments: approverNotes,
+      });
+
+      // Intermediate approvals leave the request pending.  The workflow run,
+      // rather than the old threshold policy, is authoritative for progression.
+      if (decision.status === 'PENDING') {
+        return { ...expenditure, workflow: await stagedApprovalService.details('SECTION', expenditureId) };
+      }
+
+      const updated = await sectionFinanceRepository.claimExpenditure(expenditureId, 'SUBMITTED', { sectionId: expenditure.sectionId }, {
+        status: decision.status,
+        approvedBy: user.id,
+        approvedAt: new Date(),
+        approverNotes: approverNotes || null,
+      });
+      if (!updated) throw new Error('Cannot approve: this expenditure was already decided');
+      await this.logAudit({
+        sectionId: expenditure.sectionId,
+        action: decision.status === 'APPROVED' ? 'SECTION_EXPENDITURE_APPROVED' : 'SECTION_EXPENDITURE_REJECTED',
+        actorId: user.id,
+        churchId: section.churchId,
+        changes: { expenditureId, approved, approverNotes, workflowRunId: decision.runId },
+      });
+      if (expenditure.requestedBy) await this.notifyExpenditureDecision(expenditure.requestedBy, decision.status === 'APPROVED', Number(expenditure.amount));
+      return { ...updated, workflow: await stagedApprovalService.details('SECTION', expenditureId) };
+    }
+
+    // Compatibility for records created before staged workflows existed.
     const gated = await approvalGate(user, 'SECTION', expenditureId, expenditure.amount, approved, approverNotes);
     if (gated.waiting) return { ...expenditure, awaitingSecondApproval: true, approvalsRecorded: gated.approvals, approvalsNeeded: gated.needed };
 
@@ -335,10 +422,6 @@ export class SectionFinanceService {
     sectionId?: string
   ) {
     // Authorization: section treasurer can pay
-    if (!user.permissions.includes('section_payment:create')) {
-      throw new Error('Unauthorized: section_payment:create permission required');
-    }
-
     // Fetch expenditure
     const expenditure = await prisma.sectionExpenditure.findUnique({
       where: { id: expenditureId },
@@ -351,12 +434,13 @@ export class SectionFinanceService {
     if (sectionId && expenditure.sectionId !== sectionId) {
       throw new Error('Expenditure does not belong to the provided section');
     }
+    await assertAt(user, 'section_payment:create', { type: 'SECTION', id: expenditure.sectionId });
 
     const section = await prisma.section.findUnique({
       where: { id: expenditure.sectionId },
     });
 
-    if (!section || section.churchId !== user.churchId) {
+    if (!section) {
       throw new Error('Unauthorized: section not found');
     }
 

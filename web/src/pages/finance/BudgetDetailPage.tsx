@@ -49,7 +49,7 @@ export const BudgetDetailPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title={b ? `${b.name} (${b.fiscalYear})` : 'Budget'} action={<Link to="/finance/budgets" className={secondaryBtn}>Back to budgets</Link>} />
         <FinanceNav />
         {data.isLoading ? <LoadingBlock /> : data.error ? <ErrorBlock error={data.error} onRetry={() => void data.refetch()} /> : b && t && (
@@ -71,12 +71,12 @@ export const BudgetDetailPage = () => {
             </div>
             <div className={card}>
               <table className="min-w-full divide-y divide-gray-200">
-                <thead><tr><th className={th}>Account</th><th className={`${th} text-right`}>Budgeted</th><th className={`${th} text-right`}>Actual</th><th className={`${th} text-right`}>Variance</th><th className={th}>Used</th></tr></thead>
+                <thead><tr><th className={th}>Account</th><th className={`${th} text-right`}>Allocation</th><th className={`${th} text-right`}>Consumed</th><th className={`${th} text-right`}>Remaining</th><th className={`${th} text-right`}>Actual</th><th className={`${th} text-right`}>Variance</th><th className={th}>Used</th></tr></thead>
                 <tbody className="divide-y divide-gray-100">
                   {data.data?.items.map((i) => (
                     <tr key={i.id}>
                       <td className={td}>{i.accountCode} {i.accountName}</td>
-                      <td className={num}>{money(i.budgeted)}</td><td className={num}>{money(i.actual)}</td>
+                      <td className={num}>{b.currency} {money(i.budgeted)}</td><td className={num}>{b.currency} {money(i.consumed)}</td><td className={`${num} ${i.remaining < 0 ? 'text-red-600' : ''}`}>{b.currency} {money(i.remaining)}</td><td className={num}>{b.currency} {money(i.actual)}</td>
                       <td className={`${num} ${i.variance < 0 ? 'text-red-600' : 'text-green-700'}`}>{i.variance > 0 ? '+' : ''}{money(i.variance)}</td>
                       <td className={td}><Progress item={i} /></td>
                     </tr>

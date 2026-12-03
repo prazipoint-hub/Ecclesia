@@ -18,6 +18,7 @@ router.post(
   authorize('circuit_receipt:create'),
   circuitFinanceController.createReceipt.bind(circuitFinanceController)
 );
+router.get('/receipts/:receiptId/print', authorize('circuit_finance:view'), circuitFinanceController.printReceipt.bind(circuitFinanceController));
 
 router.post(
   '/expenditures',

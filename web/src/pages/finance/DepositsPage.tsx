@@ -42,7 +42,7 @@ export const DepositsPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Treasurer: deposits" subtitle="A deposit moves cash to the bank. It is not new income. A different person must verify it against the bank slip." />
         <FinanceNav />
         {!has('finance:view') ? <NoAccess permission="finance:view" /> : (

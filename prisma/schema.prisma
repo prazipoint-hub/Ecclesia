@@ -164,12 +164,13 @@ model Conference {
 }
 
 model District {
-  id           String      @id @default(cuid())
-  conferenceId String?
-  conference   Conference? @relation(fields: [conferenceId], references: [id], onDelete: SetNull)
-  name         String
-  code         String?
-  circuits     Circuit[]
+  id              String           @id @default(cuid())
+  conferenceId    String?
+  conference      Conference?      @relation(fields: [conferenceId], references: [id], onDelete: SetNull)
+  name            String
+  code            String?
+  circuits        Circuit[]
+  miniConferences MiniConference[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -186,20 +187,75 @@ model Circuit {
   churches   Church[]
 
   // Registration metadata (all nullable so circuits created before registration existed stay valid)
-  identificationNumber String?   @unique
-  location             String?
-  status               String    @default("ACTIVE") // PENDING, ACTIVE, SUSPENDED, CLOSED
-  registeredAt         DateTime?
-  registeredBy         String? // user id
-  registrationKey      String?   @unique // client idempotency key so a retried submit cannot create a second circuit
-  onboardedAt          DateTime? // set only when every mandatory onboarding step passes
-  onboardedBy          String?
-  onboardingSteps      CircuitOnboardingStep[]
+  identificationNumber      String?                 @unique
+  location                  String?
+  status                    String                  @default("ACTIVE") // PENDING, ACTIVE, SUSPENDED, CLOSED
+  registeredAt              DateTime?
+  registeredBy              String? // user id
+  registrationKey           String?                 @unique // client idempotency key so a retried submit cannot create a second circuit
+  onboardedAt               DateTime? // set only when every mandatory onboarding step passes
+  onboardedBy               String?
+  onboardingSteps           CircuitOnboardingStep[]
+  miniConferenceMemberships MiniConferenceCircuit[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([districtId])
+}
+
+/// A configurable gathering of participating circuits within one district. It is
+/// deliberately not a new mandatory hierarchy level: membership, leadership and
+/// reporting remain scoped to the explicitly selected Mini-Conference.
+model MiniConference {
+  id          String                    @id @default(cuid())
+  districtId  String
+  district    District                  @relation(fields: [districtId], references: [id], onDelete: Cascade)
+  name        String
+  description String?                   @db.Text
+  status      String                    @default("ACTIVE") // DRAFT, ACTIVE, CLOSED
+  startsAt    DateTime?
+  endsAt      DateTime?
+  circuits    MiniConferenceCircuit[]
+  programmes  MiniConferenceProgramme[]
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+
+  @@unique([districtId, name])
+  @@index([districtId, status])
+}
+
+/// Explicit participation prevents a district-wide grant from accidentally
+/// treating every circuit as a participant in a particular Mini-Conference.
+model MiniConferenceCircuit {
+  id               String         @id @default(cuid())
+  miniConferenceId String
+  miniConference   MiniConference @relation(fields: [miniConferenceId], references: [id], onDelete: Cascade)
+  circuitId        String
+  circuit          Circuit        @relation(fields: [circuitId], references: [id], onDelete: Cascade)
+  createdAt        DateTime       @default(now())
+
+  @@unique([miniConferenceId, circuitId])
+  @@index([circuitId])
+}
+
+model MiniConferenceProgramme {
+  id               String         @id @default(cuid())
+  miniConferenceId String
+  miniConference   MiniConference @relation(fields: [miniConferenceId], references: [id], onDelete: Cascade)
+  title            String
+  description      String?        @db.Text
+  programmeType    String
+  organizationId   String?
+  startsAt         DateTime
+  endsAt           DateTime?
+  status           String         @default("PLANNED")
+  createdBy        String
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([miniConferenceId, startsAt])
+  @@index([organizationId])
 }
 
 model Church {
@@ -259,13 +315,13 @@ model Church {
   budgets          Budget[]
 
   // People & governance
-  visitors          Visitor[]
-  memberImports     MemberImport[]
-  memberImportJobs  MemberImportJob[]
+  visitors            Visitor[]
+  memberImports       MemberImport[]
+  memberImportJobs    MemberImportJob[]
   positionDefinitions PositionDefinition[]
-  appointments      Appointment[]
-  committeeMeetings CommitteeMeeting[]
-  leadershipTerms   LeadershipTerm[]
+  appointments        Appointment[]
+  committeeMeetings   CommitteeMeeting[]
+  leadershipTerms     LeadershipTerm[]
 
   // Notifications
   broadcastMessages      BroadcastMessage[]
@@ -284,6 +340,7 @@ model Church {
   smallGroups        SmallGroup[]
   documentTemplates  DocumentTemplate[]
   generatedDocuments GeneratedDocument[]
+  scopedDocuments    ScopedDocument[]
   assetCategories    AssetCategory[]
   assets             Asset[]
   calendarFeeds      CalendarFeed[]
@@ -298,11 +355,12 @@ model Church {
   volunteerSchedules VolunteerSchedule[]
   absenceFollowUps   AbsenceFollowUp[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  bankReconciliations BankReconciliation[]
+  CostCentre          CostCentre[]
 
   @@index([circuitId])
-  bankReconciliations BankReconciliation[]
 }
 
 model Section {
@@ -323,6 +381,7 @@ model Section {
   receipts         SectionReceipt[]
   expenditures     SectionExpenditure[]
   transactions     SectionTransaction[]
+  auditCycles      SectionAuditCycle[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -397,12 +456,12 @@ model Member {
   archivedBy String?
 
   // Authentication
-  user                    User?                    @relation("UserMember")
+  user User? @relation("UserMember")
 
-  nextOfKin      MemberNextOfKin?
-  profileChanges ProfileChangeRequest[]
-  photo          MemberPhoto?
-  profileValues  ProfileFieldValue[]
+  nextOfKin               MemberNextOfKin?
+  profileChanges          ProfileChangeRequest[]
+  photo                   MemberPhoto?
+  profileValues           ProfileFieldValue[]
   familyRelationships     FamilyRelationship[]     @relation("FamilyMember")
   membershipStatusChanges MembershipStatusChange[]
 
@@ -584,12 +643,39 @@ model Committee {
   name        String
   description String?
 
-  members  LeadershipAssignment[]
-  meetings CommitteeMeeting[]
+  members      LeadershipAssignment[]
+  meetings     CommitteeMeeting[]
+  expenditures CommitteeExpenditure[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([churchId])
+}
+
+// Shared request record for Board/Admin Committee and Connectional Ministry
+// spending.  `workflowCode` is derived from the registered committee name;
+// callers never choose an approval template.
+model CommitteeExpenditure {
+  id          String    @id @default(cuid())
+  committeeId String
+  committee   Committee @relation(fields: [committeeId], references: [id], onDelete: Cascade)
+  churchId    String
+  requestedBy String
+  amount      Decimal
+  currency    String    @default("USD")
+  purpose     String
+  category    String
+  attachments Json?
+  status      String    @default("SUBMITTED")
+  approvedBy  String?
+  approvedAt  DateTime?
+  notes       String?   @db.Text
+  requestedAt DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([committeeId, status])
   @@index([churchId])
 }
 
@@ -605,8 +691,8 @@ model Role {
   name        String // Pastor, Treasurer, Section Leader, etc.
   description String?
 
-  permissions RolePermission[]
-  assignments LeadershipAssignment[]
+  permissions  RolePermission[]
+  assignments  LeadershipAssignment[]
   scopedGrants ScopedRoleAssignment[]
 
   createdAt DateTime @default(now())
@@ -981,12 +1067,15 @@ model Fund {
   accountId String
   account   FinancialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
-  name         String // Building Fund, Missions, General, etc.
-  description  String?
-  balance      Decimal @default(0)
-  isActive     Boolean @default(true)
+  name               String // Building Fund, Missions, General, etc.
+  description        String?
+  balance            Decimal @default(0)
+  isActive           Boolean @default(true)
   // Restricted funds may only be spent on their stated purpose
-  isRestricted Boolean @default(false)
+  isRestricted       Boolean @default(false)
+  // The authorised purpose for a ring-fenced fund. Existing historical funds
+  // may be null; they remain readable but cannot be newly spent until set.
+  restrictionPurpose String?
 
   receipts     Receipt[]
   expenditures Expenditure[]
@@ -1020,10 +1109,10 @@ model Receipt {
   incomeType    String // OFFERING, TITHE, DONATION, FUNDRAISING
   paymentMethod String // CASH, BANK_TRANSFER, MOBILE_MONEY, CHEQUE
 
-  receiptNumber String // unique per church (see @@unique below); numbers come from ReceiptSequence
-  reference     String? // payment/transaction reference typed by the cashier (cheque no., mobile money id...)
+  receiptNumber  String // unique per church (see @@unique below); numbers come from ReceiptSequence
+  reference      String? // payment/transaction reference typed by the cashier (cheque no., mobile money id...)
   idempotencyKey String? // client key so a retried or double-clicked submit returns the same receipt
-  status        String @default("ISSUED") // ISSUED, VOIDED, REVERSED
+  status         String  @default("ISSUED") // ISSUED, VOIDED, REVERSED
 
   recordedAt DateTime @default(now())
   issuedAt   DateTime @default(now())
@@ -1040,13 +1129,13 @@ model Receipt {
   updatedAt DateTime @default(now()) @updatedAt
   payment   Payment?
 
+  @@unique([churchId, receiptNumber])
+  @@unique([churchId, idempotencyKey])
   @@index([churchId])
   @@index([fundId])
   @@index([memberId])
   @@index([financialAccountId])
   @@index([cashSessionId])
-  @@unique([churchId, receiptNumber])
-  @@unique([churchId, idempotencyKey])
 }
 
 model Expenditure {
@@ -1061,9 +1150,11 @@ model Expenditure {
   requestedByMember Member? @relation(fields: [requestedBy], references: [id])
   organizationId    String?
 
-  amount   Decimal
-  purpose  String
-  category String // Administrative, Building, Salaries, etc.
+  amount      Decimal
+  currency    String  @default("USD")
+  purpose     String
+  category    String // Administrative, Building, Salaries, etc.
+  attachments Json? // bounded quotation/supporting-file payloads
 
   status     String    @default("DRAFT") // DRAFT, SUBMITTED, APPROVED, REJECTED, PAID
   approvedBy String?
@@ -1105,17 +1196,17 @@ model CashSession {
   sessionDate DateTime @default(now())
 
   // Review workflow (status: OPEN, SUBMITTED, REJECTED, RECONCILED; CLOSED = legacy single-step close)
-  currency        String    @default("USD") // currency of the opening float and cash payouts
-  submittedAt     DateTime?
-  submittedBy     String? // user id
-  submissionNo    Int       @default(0)
-  countsJson      String?   @db.Text // latest submission: per-currency counted cash + denominations
-  snapshotJson    String?   @db.Text // totals frozen at submission, re-verified at approval
-  reviewedAt      DateTime?
-  reviewedBy      String? // user id
-  reviewNote      String?   @db.Text
-  receipts        Receipt[]
-  events          CashSessionEvent[]
+  currency     String             @default("USD") // currency of the opening float and cash payouts
+  submittedAt  DateTime?
+  submittedBy  String? // user id
+  submissionNo Int                @default(0)
+  countsJson   String?            @db.Text // latest submission: per-currency counted cash + denominations
+  snapshotJson String?            @db.Text // totals frozen at submission, re-verified at approval
+  reviewedAt   DateTime?
+  reviewedBy   String? // user id
+  reviewNote   String?            @db.Text
+  receipts     Receipt[]
+  events       CashSessionEvent[]
 
   createdAt DateTime @default(now())
 
@@ -1156,8 +1247,9 @@ model SectionReceipt {
   accountId String?
   account   SectionFinancialAccount? @relation(fields: [accountId], references: [id])
 
-  memberId String?
-  member   Member? @relation(fields: [memberId], references: [id])
+  memberId      String?
+  member        Member? @relation(fields: [memberId], references: [id])
+  cashSessionId String?
 
   amount        Decimal
   incomeType    String
@@ -1177,6 +1269,7 @@ model SectionReceipt {
   @@index([sectionId])
   @@index([accountId])
   @@index([memberId])
+  @@index([sectionId, cashSessionId])
 }
 
 model SectionExpenditure {
@@ -1188,6 +1281,7 @@ model SectionExpenditure {
   account   SectionFinancialAccount? @relation(fields: [accountId], references: [id])
 
   amount          Decimal
+  currency        String    @default("USD")
   purpose         String
   expenseCategory String?
   description     String?   @db.Text
@@ -1227,6 +1321,31 @@ model SectionTransaction {
 
   @@index([sectionId])
   @@index([accountId])
+}
+
+/// A retained, read-only-after-completion record for each required Section
+/// audit period. This extends the existing audit log rather than replacing it.
+model SectionAuditCycle {
+  id          String    @id @default(cuid())
+  sectionId   String
+  section     Section   @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  churchId    String
+  periodStart DateTime
+  periodEnd   DateTime
+  cycle       Int
+  status      String    @default("OPEN") // OPEN, COMPLETED, APPROVED
+  auditorId   String
+  reviewerId  String?
+  findings    String?   @db.Text
+  evidence    Json?
+  completedAt DateTime?
+  approvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([sectionId, cycle, periodStart, periodEnd])
+  @@index([sectionId, status])
+  @@index([churchId, periodStart])
 }
 
 // ============================================================================
@@ -1781,6 +1900,85 @@ model OrganizationFinancialAccount {
   updatedAt DateTime @updatedAt
 }
 
+// Additive organisation finance ledger. It is intentionally separate from the
+// Circuit receipt tables: an organisation collection never becomes Circuit
+// income merely because both belong to the same church.
+model OrganizationCashSession {
+  id             String    @id @default(cuid())
+  organizationId String
+  churchId       String
+  sessionNumber  String
+  cashierId      String
+  currency       String    @default("USD")
+  openingBalance Decimal   @default(0)
+  status         String    @default("OPEN") // OPEN, SUBMITTED, REJECTED, RECONCILED
+  openedAt       DateTime  @default(now())
+  closedAt       DateTime?
+  submittedAt    DateTime?
+  submittedBy    String?
+  reviewedAt     DateTime?
+  reviewedBy     String?
+  countsJson     String?   @db.Text
+  snapshotJson   String?   @db.Text
+  reviewNote     String?   @db.Text
+  submissionNo   Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([organizationId, sessionNumber])
+  @@index([organizationId, status])
+  @@index([churchId])
+}
+
+model OrganizationReceipt {
+  id             String   @id @default(cuid())
+  organizationId String
+  churchId       String
+  memberId       String?
+  cashSessionId  String?
+  receiptNumber  String
+  incomeType     String
+  amount         Decimal
+  currency       String
+  paymentMethod  String
+  reference      String?
+  status         String   @default("ISSUED")
+  issuedBy       String
+  issuedAt       DateTime @default(now())
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+
+  @@unique([organizationId, receiptNumber])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, cashSessionId])
+  @@index([churchId])
+}
+
+// Organisation expenditure requests are intentionally distinct from Circuit
+// expenditure.  Their staged approval run is linked by kind/id, preserving the
+// same immutable workflow history without sharing organisation funds.
+model OrganizationExpenditure {
+  id             String    @id @default(cuid())
+  organizationId String
+  churchId       String
+  requestedBy    String
+  amount         Decimal
+  currency       String    @default("USD")
+  purpose        String
+  category       String
+  attachments    Json?
+  status         String    @default("SUBMITTED") // SUBMITTED, APPROVED, REJECTED, PAID
+  approvedBy     String?
+  approvedAt     DateTime?
+  approverNotes  String?   @db.Text
+  requestedAt    DateTime  @default(now())
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([organizationId, status])
+  @@index([churchId])
+}
+
 model Notification {
   id          String    @id
   recipientId String?
@@ -1827,6 +2025,7 @@ model CircuitReceipt {
   id            String   @id
   circuitId     String
   memberId      String?
+  cashSessionId String?
   amount        Float
   currency      String
   incomeType    String
@@ -1841,12 +2040,58 @@ model CircuitReceipt {
   updatedAt DateTime @default(now()) @updatedAt
 
   @@index([circuitId])
+  @@index([circuitId, cashSessionId])
+}
+
+// Additive scoped custody records. They intentionally do not reuse a church cash
+// session: each has its own persisted scope and can therefore never pool receipts.
+model SectionCashSession {
+  id             String    @id @default(cuid())
+  sectionId      String
+  churchId       String
+  cashierId      String
+  currency       String    @default("USD")
+  openingBalance Decimal   @default(0)
+  status         String    @default("OPEN")
+  submittedAt    DateTime?
+  submittedBy    String?
+  reviewedAt     DateTime?
+  reviewedBy     String?
+  reviewNote     String?   @db.Text
+  countsJson     String?   @db.Text
+  snapshotJson   String?   @db.Text
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([sectionId, status])
+}
+
+model CircuitCashSession {
+  id             String    @id @default(cuid())
+  circuitId      String
+  churchId       String
+  cashierId      String
+  currency       String    @default("USD")
+  openingBalance Decimal   @default(0)
+  status         String    @default("OPEN")
+  submittedAt    DateTime?
+  submittedBy    String?
+  reviewedAt     DateTime?
+  reviewedBy     String?
+  reviewNote     String?   @db.Text
+  countsJson     String?   @db.Text
+  snapshotJson   String?   @db.Text
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([circuitId, status])
 }
 
 model CircuitExpenditure {
   id              String    @id
   circuitId       String
   amount          Float
+  currency        String    @default("USD")
   purpose         String
   expenseCategory String
   description     String?
@@ -2294,6 +2539,29 @@ model LedgerAccount {
   @@index([parentId])
 }
 
+/// Configurable reporting and budget dimension. Scope fields intentionally stay
+/// generic so one cost-centre catalogue can represent committee, ministry and
+/// administrative-unit activity without creating a ledger per unit.
+model CostCentre {
+  id          String  @id @default(cuid())
+  churchId    String
+  church      Church  @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  code        String
+  name        String
+  description String?
+  scopeType   String?
+  scopeId     String?
+  isActive    Boolean @default(true)
+
+  journalEntries JournalEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([churchId, code])
+  @@index([churchId, scopeType, scopeId])
+}
+
 model FinancialPeriod {
   id       String @id @default(cuid())
   churchId String
@@ -2332,6 +2600,18 @@ model JournalEntry {
   reversesEntryId String? @unique
   reversalReason  String?
 
+  // Additive accounting dimensions. Historical journals keep null dimensions;
+  // new postings can be reported by scope without conflating their balances.
+  currency             String      @default("USD")
+  transactionReference String?
+  paymentMethod        String?
+  costCentreId         String?
+  costCentre           CostCentre? @relation(fields: [costCentreId], references: [id], onDelete: SetNull)
+  committeeId          String?
+  organizationId       String?
+  circuitId            String?
+  sectionId            String?
+
   createdBy String // user id
   postedBy  String? // user id
   postedAt  DateTime?
@@ -2346,6 +2626,12 @@ model JournalEntry {
   @@index([churchId, status])
   @@index([periodId])
   @@index([postDate])
+  @@index([costCentreId])
+  @@index([committeeId])
+  @@index([organizationId])
+  @@index([circuitId])
+  @@index([sectionId])
+  @@index([currency])
 }
 
 model JournalLine {
@@ -2373,6 +2659,8 @@ model Budget {
 
   name       String
   fiscalYear Int
+  /// A budget is denominated in one currency.  Amounts in another currency must not consume it.
+  currency   String    @default("USD") @db.VarChar(3)
   status     String    @default("DRAFT") // DRAFT, APPROVED, CLOSED
   createdBy  String
   approvedBy String?
@@ -2392,13 +2680,18 @@ model BudgetItem {
   budgetId String
   budget   Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
 
-  accountId String
-  account   LedgerAccount @relation(fields: [accountId], references: [id])
-  fundId    String?
-  amount    Decimal       @db.Decimal(14, 2)
+  accountId      String
+  account        LedgerAccount @relation(fields: [accountId], references: [id])
+  fundId         String?
+  /// Optional cost-centre allocation.  This stays a scalar so legacy budget rows remain valid.
+  costCentreId   String?
+  amount         Decimal       @db.Decimal(14, 2)
+  /// Atomically reserved when an expense journal is posted; never derived from mixed currencies.
+  consumedAmount Decimal       @default(0) @db.Decimal(14, 2)
 
   @@index([budgetId])
   @@index([accountId])
+  @@index([costCentreId])
 }
 
 // ---------------------------------------------------------------- Phase 11
@@ -2547,6 +2840,30 @@ model GeneratedDocument {
   @@index([memberId])
 }
 
+/// Files uploaded to a concrete operational scope. Content is stored in the
+/// database so a deployment has one auditable, tenant-scoped source of truth.
+model ScopedDocument {
+  id       String @id @default(cuid())
+  churchId String
+  church   Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  scopeType   String
+  scopeId     String
+  name        String
+  description String?   @db.Text
+  mimeType    String
+  size        Int
+  content     String    @db.LongText
+  createdBy   String
+  archivedAt  DateTime?
+  archivedBy  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([churchId, scopeType, scopeId, archivedAt])
+  @@index([createdAt])
+}
+
 model AssetCategory {
   id       String @id @default(cuid())
   churchId String
@@ -2637,7 +2954,7 @@ model ScopedRoleAssignment {
 
   // Where the grant came from, so removing one appointment removes only its own grants.
   sourceType String @default("MANUAL") @db.VarChar(20) // MANUAL, APPOINTMENT
-  sourceId   String  @default("") @db.VarChar(64) // appointment id; empty for MANUAL (non-null so the unique key dedupes)
+  sourceId   String @default("") @db.VarChar(64) // appointment id; empty for MANUAL (non-null so the unique key dedupes)
 
   startsAt  DateTime  @default(now())
   endsAt    DateTime? // exclusive: access stops AT this instant
@@ -2671,11 +2988,11 @@ model MemberImportJob {
   churchId String
   church   Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
 
-  kind            String    @default("MEMBERS") // MEMBERS | LEADERSHIP (same staging tables, different processor)
+  kind            String            @default("MEMBERS") // MEMBERS | LEADERSHIP (same staging tables, different processor)
   fileName        String
   templateVersion String
   contentHash     String // sha256 of the uploaded text, so re-uploading identical content reuses this job
-  status          String    @default("PREVIEWED") // PREVIEWED, PROCESSING, PARTIAL, COMPLETED, CANCELLED
+  status          String            @default("PREVIEWED") // PREVIEWED, PROCESSING, PARTIAL, COMPLETED, CANCELLED
   totalRows       Int
   createdBy       String
   startedAt       DateTime?
@@ -2745,8 +3062,8 @@ model Appointment {
   positionId String
   position   PositionDefinition @relation(fields: [positionId], references: [id], onDelete: Restrict)
 
-  scopeType String // CHURCH | ORGANIZATION
-  scopeId   String // churchId or organizationId
+  scopeType   String // CHURCH | ORGANIZATION
+  scopeId     String // churchId or organizationId
   sectionId   String?
   committeeId String?
   department  String?
@@ -2755,13 +3072,18 @@ model Appointment {
   termEnd   DateTime? // EXCLUSIVE instant: access and "current" stop at this moment (inclusive end date + 1 day, UTC)
   status    String    @default("ACTIVE") // PENDING | ACTIVE | REVOKED | ENDED
 
-  createdBy  String
-  approvedBy String?
-  approvedAt DateTime?
-  revokedBy  String?
-  revokedAt  DateTime?
+  createdBy    String
+  approvedBy   String?
+  approvedAt   DateTime?
+  revokedBy    String?
+  revokedAt    DateTime?
   revokeReason String?
   importJobId  String?
+
+  // Compatibility links only.  Legacy leadership records remain immutable during
+  // the transition; these links make the one-way import idempotent and auditable.
+  legacyAssignmentId String? @unique
+  legacyTermId       String? @unique
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
@@ -2802,19 +3124,19 @@ model Deposit {
   churchId String
   church   Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
 
-  currency      String
-  amount        Decimal  @db.Decimal(14, 2)
-  depositDate   DateTime
-  bankReference String
-  bankName      String?
-  notes         String?  @db.Text
-  status        String   @default("PENDING") // PENDING, VERIFIED, REJECTED
+  currency       String
+  amount         Decimal  @db.Decimal(14, 2)
+  depositDate    DateTime
+  bankReference  String
+  bankName       String?
+  notes          String?  @db.Text
+  status         String   @default("PENDING") // PENDING, VERIFIED, REJECTED
   idempotencyKey String?
 
-  recordedBy   String // user id
-  verifiedBy   String? // user id
-  verifiedAt   DateTime?
-  rejectReason String? @db.Text
+  recordedBy     String // user id
+  verifiedBy     String? // user id
+  verifiedAt     DateTime?
+  rejectReason   String?   @db.Text
   journalEntryId String?
   cashSessionId  String? // the RECONCILED cash session this deposit banks, when known
 
@@ -2880,10 +3202,10 @@ model BankReconciliation {
   notes            String?  @db.Text
   status           String   @default("DRAFT") // DRAFT, COMPLETED
 
-  createdBy     String // user id
-  completedBy   String?
-  completedAt   DateTime?
-  summaryJson   String?   @db.LongText // frozen figures at completion
+  createdBy   String // user id
+  completedBy String?
+  completedAt DateTime?
+  summaryJson String?   @db.LongText // frozen figures at completion
 
   lines BankStatementLine[]
 
@@ -2905,10 +3227,10 @@ model BankStatementLine {
   amount      Decimal  @db.Decimal(14, 2) // + money into the bank, - money out
   lineHash    String
 
-  status              String    @default("UNMATCHED") // UNMATCHED, MATCHED
-  matchedJournalLineId String?  @unique // one journal line can be matched to one statement line, ever
-  matchedBy           String?
-  matchedAt           DateTime?
+  status               String    @default("UNMATCHED") // UNMATCHED, MATCHED
+  matchedJournalLineId String?   @unique // one journal line can be matched to one statement line, ever
+  matchedBy            String?
+  matchedAt            DateTime?
 
   createdAt DateTime @default(now())
 
@@ -2930,6 +3252,42 @@ model ExpenditureApproval {
 
   @@unique([kind, expenditureId, approverId])
   @@index([kind, expenditureId])
+}
+
+// Ordered approvals for new expenditure requests. Legacy ExpenditureApproval
+// rows remain untouched and are deliberately not backfilled with invented steps.
+model ApprovalWorkflowRun {
+  id              String                 @id @default(cuid())
+  workflowCode    String // CONNECTIONAL, BOARD, ORGANIZATION, SECTION
+  expenditureId   String
+  expenditureKind String
+  churchId        String
+  scopeType       String
+  scopeId         String
+  status          String                 @default("PENDING") // PENDING, APPROVED, REJECTED
+  currentStage    Int                    @default(1)
+  createdAt       DateTime               @default(now())
+  completedAt     DateTime?
+  steps           ApprovalWorkflowStep[]
+
+  @@unique([expenditureKind, expenditureId])
+  @@index([scopeType, scopeId, status])
+}
+
+model ApprovalWorkflowStep {
+  id            String              @id @default(cuid())
+  runId         String
+  run           ApprovalWorkflowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  stage         Int
+  position      String
+  status        String              @default("PENDING") // PENDING, APPROVED, REJECTED
+  approverId    String?
+  appointmentId String?
+  decisionAt    DateTime?
+  comments      String?             @db.Text
+
+  @@unique([runId, stage])
+  @@index([runId, status])
 }
 
 /// One small profile photo per member, stored in the database so it follows the same tenant and access rules as the profile.
@@ -2979,8 +3337,8 @@ model ProfileFieldDefinition {
   sortOrder Int     @default(0)
 
   values    ProfileFieldValue[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @default(now()) @updatedAt
 
   @@unique([churchId, key])
   @@index([churchId, active])

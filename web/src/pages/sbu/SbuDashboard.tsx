@@ -25,7 +25,7 @@ export const SbuDashboard = () => {
       <div className="mx-auto max-w-6xl space-y-7">
         <button type="button" onClick={() => navigate(-1)} className="inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium text-primary-700 hover:bg-primary-50"><ArrowLeft className="h-4 w-4" /> Back</button>
 
-        <header className="relative overflow-hidden rounded-lg bg-primary-950 p-6 text-white shadow-lg sm:p-8">
+        <header className="relative overflow-hidden rounded-lg bg-primary-950 p-6 text-white shadow-lift sm:p-8">
           <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(245,158,11,0.2),transparent_18rem),radial-gradient(circle_at_bottom_left,rgba(124,58,237,0.55),transparent_28rem)]" />
           <div className="relative flex flex-wrap items-start justify-between gap-5">
             <div><ScopeBadge type={sbu.scopeType} /><p className="mt-5 text-xs font-medium uppercase tracking-[0.18em] text-primary-200">Separate business unit</p><h1 className="mt-2 text-2xl font-medium sm:text-2xl">{sbu.name}</h1><p className="mt-2 text-primary-100">{sbu.scopeType} SBU workspace and oversight dashboard.</p></div>
@@ -41,11 +41,11 @@ export const SbuDashboard = () => {
             { label: 'Access mode', value: assignment ? 'Assigned' : 'Oversight', icon: UserCheck },
             { label: 'Oversight role', value: oversightLabel, icon: ShieldCheck },
           ].map(({ label, value, icon: Icon }) => (
-            <article key={label} className="rounded-lg border border-gray-200/80 bg-white p-5 shadow-card"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-gray-500">{label}</p><p className="mt-2 text-lg font-medium capitalize text-gray-950">{value.toLowerCase()}</p></div><span className="rounded-md bg-primary-50 p-2.5 text-primary-700"><Icon className="h-5 w-5" /></span></div></article>
+            <article key={label} className="rounded-card border border-gray-300 bg-white p-5 shadow-card"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-gray-500">{label}</p><p className="mt-2 text-lg font-medium capitalize text-gray-950">{value.toLowerCase()}</p></div><span className="rounded-md bg-primary-50 p-2.5 text-primary-700"><Icon className="h-5 w-5" /></span></div></article>
           ))}
         </section>
 
-        <section className="rounded-lg border border-gray-200/80 bg-white p-5 shadow-card sm:p-6" aria-labelledby="duties-heading">
+        <section className="rounded-card border border-gray-300 bg-white p-5 shadow-card sm:p-6" aria-labelledby="duties-heading">
           <div className="flex items-start gap-4"><span className="rounded-md bg-green-50 p-3 text-green-700"><ShieldCheck className="h-5 w-5" /></span><div><h2 id="duties-heading" className="text-lg font-medium text-gray-950">Separation of duties</h2><p className="mt-2 max-w-3xl text-sm leading-relaxed text-gray-600">The SBU operates as a separate business unit. Confirmed leaders manage its operations, while the {supervisor?.overseerRole.toLowerCase().replace(/_/g, ' ') ?? 'appointed overseer'} provides governance and review at this scope.</p></div></div>
         </section>
       </div>

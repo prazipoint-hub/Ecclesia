@@ -15,11 +15,11 @@ export const FundsPage = () => {
   const queryClient = useQueryClient();
   const funds = useFunds();
   const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState({ name: '', description: '', isRestricted: false });
+  const [draft, setDraft] = useState({ name: '', description: '', isRestricted: false, restrictionPurpose: '' });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: FUNDS_KEY });
   const create = useMutation({
-    mutationFn: () => apiClient.post('/api/v2/accounting/funds', { name: draft.name.trim(), isRestricted: draft.isRestricted, ...(draft.description.trim() && { description: draft.description.trim() }) }),
-    onSuccess: () => { refresh(); setAdding(false); setDraft({ name: '', description: '', isRestricted: false }); },
+    mutationFn: () => apiClient.post('/api/v2/accounting/funds', { name: draft.name.trim(), isRestricted: draft.isRestricted, ...(draft.description.trim() && { description: draft.description.trim() }), ...(draft.isRestricted && { restrictionPurpose: draft.restrictionPurpose.trim() }) }),
+    onSuccess: () => { refresh(); setAdding(false); setDraft({ name: '', description: '', isRestricted: false, restrictionPurpose: '' }); },
   });
   const update = useMutation({
     mutationFn: ({ id, body }: { id: string; body: { isActive?: boolean; isRestricted?: boolean } }) => apiClient.put(`/api/v2/accounting/funds/${id}`, body),
@@ -29,7 +29,7 @@ export const FundsPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Funds" subtitle="Restricted funds can only be spent on their stated purpose." action={canManage && <button type="button" className={primaryBtn} onClick={() => setAdding(true)}>Add fund</button>} />
         <FinanceNav />
         {!has('finance:view') ? <NoAccess permission="finance:view" /> : funds.isLoading ? <LoadingBlock /> : funds.error ? (
@@ -42,9 +42,11 @@ export const FundsPage = () => {
               <tbody className="divide-y divide-gray-100">
                 {funds.data?.map((f) => (
                   <tr key={f.id}>
-                    <td className={td}>{f.name}{f.description && <span className="block text-xs text-gray-500">{f.description}</span>}</td>
+                    <td className={td}>{f.name}{f.description && <span className="block text-xs text-gray-500">{f.description}</span>}{f.restrictionPurpose && <span className="block text-xs text-amber-700">Purpose: {f.restrictionPurpose}</span>}</td>
                     <td className={td}>{f.isRestricted ? 'Restricted' : 'General'}</td>
-                    <td className={num}>{money(f.totalReceived)}</td><td className={num}>{money(f.totalSpent)}</td><td className={num}>{money(f.balance)}</td>
+                    <td className={num}>{(f.byCurrency.length ? f.byCurrency : [{ currency: 'USD', totalReceived: 0, totalSpent: 0, balance: 0 }]).map((row) => <span className="block" key={row.currency}>{row.currency} {money(row.totalReceived)}</span>)}</td>
+                    <td className={num}>{(f.byCurrency.length ? f.byCurrency : [{ currency: 'USD', totalReceived: 0, totalSpent: 0, balance: 0 }]).map((row) => <span className="block" key={row.currency}>{row.currency} {money(row.totalSpent)}</span>)}</td>
+                    <td className={num}>{(f.byCurrency.length ? f.byCurrency : [{ currency: 'USD', totalReceived: 0, totalSpent: 0, balance: 0 }]).map((row) => <span className="block" key={row.currency}>{row.currency} {money(row.balance)}</span>)}</td>
                     <td className={td}><span className={statusBadge(f.isActive ? 'POSTED' : 'DRAFT')}>{f.isActive ? 'Active' : 'Inactive'}</span></td>
                     <td className={`${td} text-right`}>
                       {canManage && <button type="button" className="font-medium text-primary-600 hover:underline" disabled={update.isPending} onClick={() => update.mutate({ id: f.id, body: { isActive: !f.isActive } })} aria-label={`${f.isActive ? 'Deactivate' : 'Activate'} ${f.name}`}>{f.isActive ? 'Deactivate' : 'Activate'}</button>}
@@ -57,12 +59,13 @@ export const FundsPage = () => {
         )}
       </div>
       <Modal open={adding} title="Add fund" onClose={() => setAdding(false)}>
-        <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (draft.name.trim()) create.mutate(); }} className="space-y-3">
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); if (draft.name.trim() && (!draft.isRestricted || draft.restrictionPurpose.trim())) create.mutate(); }} className="space-y-3">
           {create.error && <ApiError error={create.error} />}
           <FormField label="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required />
           <FormField label="Description (optional)" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
           <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={draft.isRestricted} onChange={(e) => setDraft({ ...draft, isRestricted: e.target.checked })} /> Restricted fund</label>
-          <div className="flex justify-end gap-2"><button type="button" className={secondaryBtn} onClick={() => setAdding(false)}>Cancel</button><button type="submit" className={primaryBtn} disabled={create.isPending}>Add fund</button></div>
+          {draft.isRestricted && <FormField label="Restriction purpose" value={draft.restrictionPurpose} onChange={(e) => setDraft({ ...draft, restrictionPurpose: e.target.value })} hint="Expenditure from this fund must match this purpose." required />}
+          <div className="flex justify-end gap-2"><button type="button" className={secondaryBtn} onClick={() => setAdding(false)}>Cancel</button><button type="submit" className={primaryBtn} disabled={create.isPending || !draft.name.trim() || (draft.isRestricted && !draft.restrictionPurpose.trim())}>Add fund</button></div>
         </form>
       </Modal>
     </MainLayout>

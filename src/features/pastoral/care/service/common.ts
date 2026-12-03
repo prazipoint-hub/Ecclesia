@@ -3,10 +3,24 @@ import { prisma } from '@/database';
 import type { AuthorizedUser } from '@/types';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
 import { pastoralCareRepository as repository } from '../repository';
+import { assertAt, allowedAt } from '@/features/access/service/scope';
 
-export function require(user: AuthorizedUser, permission: string): void {
-  if (!user.permissions.includes(permission)) throw new ForbiddenError(`Forbidden: ${permission} permission required`);
+/**
+ * Pastoral records are Church-scoped.  Do not use the permission carried in a
+ * token as an unbounded grant: every protected pastoral operation must prove
+ * the caller has the permission at the persisted Church scope.
+ */
+export async function require(user: AuthorizedUser, permission: string): Promise<void> {
+  try {
+    await assertAt(user, permission, { type: 'CHURCH', id: user.churchId });
+  } catch {
+    throw new ForbiddenError(`Forbidden: ${permission} permission required for this church`);
+  }
 }
+
+/** A non-throwing scoped check for confidentiality gates inside a record view. */
+export const has = (user: AuthorizedUser, permission: string) =>
+  allowedAt(user, permission, { type: 'CHURCH', id: user.churchId });
 
 /** Pastoral work is attributed to a person, so the account must be linked to a member. */
 export function actorOf(user: AuthorizedUser): string {

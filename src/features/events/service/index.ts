@@ -3,36 +3,44 @@ import { AuthorizedUser } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
 import { CreateEventDTO, RecordAttendanceDTO, UpdateEventDTO } from '../types';
 import { eventRepository } from '../repository';
+import { assertAt, type Scope } from '@/features/access/service/scope';
 
 export class EventService {
   async list(filters: { status?: string; from?: Date; to?: Date; take?: number }, user: AuthorizedUser) {
-    this.require(user, 'event:view');
-    return eventRepository.list(user.churchId, filters);
+    const result = await eventRepository.list(user.churchId, filters);
+    // A scoped organisation/section appointment must not turn a Church-wide
+    // event list into a data leak. Filter each persisted event at its own scope.
+    const events = [] as typeof result.events;
+    for (const event of result.events) {
+      if (await this.allowed(user, 'event:view', this.scopeFor(event))) events.push(event);
+    }
+    return { events, total: events.length };
   }
 
   async get(eventId: string, user: AuthorizedUser) {
-    this.require(user, 'event:view');
     const event = await eventRepository.findById(eventId, user.churchId);
     if (!event) throw new Error('Event not found');
+    await assertAt(user, 'event:view', this.scopeFor(event));
     return event;
   }
 
   async create(data: CreateEventDTO, user: AuthorizedUser) {
-    this.require(user, 'event:create');
     const actorId = this.actorId(user);
     this.validateDates(data.startDateTime, data.endDateTime);
     await this.validateScope(data, user.churchId);
+    await assertAt(user, 'event:create', await this.scopeForInput(data, user.churchId));
     const event = await eventRepository.create({ ...data, churchId: user.churchId, status: 'SCHEDULED' });
     await this.audit('EVENT_CREATED', event.id, actorId, user.churchId, { eventType: event.eventType, sectionId: event.sectionId, organizationId: event.organizationId });
     return event;
   }
 
   async update(eventId: string, data: UpdateEventDTO, user: AuthorizedUser) {
-    this.require(user, 'event:update');
     const actorId = this.actorId(user);
     const existing = await this.get(eventId, user);
+    await assertAt(user, 'event:update', this.scopeFor(existing));
     this.validateDates(data.startDateTime ?? existing.startDateTime, data.endDateTime ?? existing.endDateTime ?? undefined);
     await this.validateScope(data, user.churchId);
+    if (data.sectionId || data.organizationId) await assertAt(user, 'event:update', await this.scopeForInput(data, user.churchId));
     const event = await eventRepository.update(eventId, user.churchId, data);
     if (!event) throw new Error('Event not found');
     await this.audit('EVENT_UPDATED', eventId, actorId, user.churchId, { status: data.status, sectionId: data.sectionId, organizationId: data.organizationId });
@@ -40,16 +48,16 @@ export class EventService {
   }
 
   async listAttendance(eventId: string, user: AuthorizedUser) {
-    this.require(user, 'event:view');
-    const attendance = await eventRepository.listAttendance(eventId, user.churchId);
+    const event = await this.get(eventId, user);
+    const attendance = await eventRepository.listAttendance(eventId, event.churchId);
     if (!attendance) throw new Error('Event not found');
     return attendance;
   }
 
   async recordAttendance(eventId: string, data: RecordAttendanceDTO, user: AuthorizedUser) {
-    this.require(user, 'event:attendance:record');
     const actorId = this.actorId(user);
-    await this.get(eventId, user);
+    const event = await this.get(eventId, user);
+    await assertAt(user, 'event:attendance:record', this.scopeFor(event));
     const member = await prisma.member.findFirst({ where: { id: data.memberId, churchId: user.churchId }, select: { id: true } });
     if (!member) throw new Error('Member not found in this church');
     const attendance = await eventRepository.recordAttendance(eventId, data);
@@ -57,8 +65,20 @@ export class EventService {
     return attendance;
   }
 
-  private require(user: AuthorizedUser, permission: string): void {
-    if (!user.permissions.includes(permission)) throw new Error(`Forbidden: ${permission} permission required`);
+  private scopeFor(event: { churchId: string; sectionId?: string | null; organizationId?: string | null }): Scope {
+    if (event.organizationId) return { type: 'ORGANIZATION', id: event.organizationId };
+    if (event.sectionId) return { type: 'SECTION', id: event.sectionId };
+    return { type: 'CHURCH', id: event.churchId };
+  }
+
+  private async allowed(user: AuthorizedUser, permission: string, scope: Scope): Promise<boolean> {
+    try { await assertAt(user, permission, scope); return true; } catch { return false; }
+  }
+
+  private async scopeForInput(data: Pick<CreateEventDTO & UpdateEventDTO, 'sectionId' | 'organizationId'>, churchId: string): Promise<Scope> {
+    if (data.organizationId) return { type: 'ORGANIZATION', id: data.organizationId };
+    if (data.sectionId) return { type: 'SECTION', id: data.sectionId };
+    return { type: 'CHURCH', id: churchId };
   }
 
   private actorId(user: AuthorizedUser): string {

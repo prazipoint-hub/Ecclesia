@@ -80,4 +80,13 @@ describe('hierarchy reports', () => {
     expect(res.status).toBe(200);
     expect(res.body.rows[res.body.rows.length - 1]).toEqual({ church: 'TOTAL', events: 2, present: 50 });
   });
+
+  test('Mini-Conference reporting is limited to its configured participant circuits', async () => {
+    prisma.miniConference.findUnique.mockResolvedValue({ name: 'Mini One', circuits: [{ circuitId: 'cir-1' }] });
+    prisma.member.groupBy.mockResolvedValue([{ churchId: 'church-1', _count: { _all: 4 } }]);
+    prisma.scopedRoleAssignment.findMany.mockResolvedValue([{ scopeType: 'MINI_CONFERENCE', scopeId: 'mini-1', role: { permissions: [{ permission: { name: 'report:view:hierarchy' } }] } }]);
+    const res = await get({ kind: 'MEMBERSHIP', scopeType: 'MINI_CONFERENCE', scopeId: 'mini-1' });
+    expect(res.status).toBe(200);
+    expect(prisma.church.findMany.mock.calls.at(-1)![0].where).toEqual({ circuitId: { in: ['cir-1'] } });
+  });
 });

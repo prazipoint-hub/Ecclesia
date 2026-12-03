@@ -5,6 +5,7 @@ import { AuthorizedUser } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
 import { circuitFinanceRepository } from '../repository';
 import { gate as approvalGate, assertPayer } from '@/features/finance/shared/approvalPolicy';
+import { postCollection } from '@/features/accounting/service/collectionPosting';
 
 /**
  * CIRCUIT FINANCE SERVICE
@@ -20,6 +21,19 @@ import { gate as approvalGate, assertPayer } from '@/features/finance/shared/app
  */
 
 export class CircuitFinanceService {
+  /** A receipt reprint is a scoped read of its immutable original record. */
+  async receiptForPrint(circuitId: string, receiptId: string, user: AuthorizedUser) {
+    await assertAt(user, 'circuit_finance:view', { type: 'CIRCUIT', id: circuitId });
+    const receipt = await prisma.circuitReceipt.findFirst({ where: { id: receiptId, circuitId } });
+    if (!receipt) throw new Error('Receipt not found');
+    const [circuit, member, cashier] = await Promise.all([
+      prisma.circuit.findUnique({ where: { id: circuitId }, select: { name: true } }),
+      receipt.memberId ? prisma.member.findUnique({ where: { id: receipt.memberId }, select: { firstName: true, lastName: true } }) : null,
+      prisma.user.findUnique({ where: { id: receipt.issuedBy }, select: { email: true, member: { select: { firstName: true, lastName: true } } } }),
+    ]);
+    return { ...receipt, scopeType: 'CIRCUIT', scopeName: circuit?.name ?? 'Circuit', churchName: 'Ecclesia UMC', payerName: member ? `${member.firstName} ${member.lastName}` : null, cashierName: cashier?.member ? `${cashier.member.firstName} ${cashier.member.lastName}` : cashier?.email ?? null, sessionNumber: null };
+  }
+
   async getCircuitFinanceDashboard(circuitId: string, user: AuthorizedUser) {
     const circuit = await prisma.circuit.findUnique({
       where: { id: circuitId },
@@ -91,6 +105,23 @@ export class CircuitFinanceService {
       issuedBy: user.id,
       issuedAt: new Date(),
       } });
+      await postCollection(tx, {
+        // Circuit accounts are operated by an authorised church tenant.  The
+        // circuit dimension below keeps this collection distinct from church
+        // unrestricted income inside that tenant's general ledger.
+        churchId: user.churchId,
+        source: 'CIRCUIT_RECEIPT',
+        sourceId: created.id,
+        receiptNumber: created.receiptNumber,
+        issuedAt: created.issuedAt,
+        amount: created.amount,
+        currency: created.currency,
+        incomeType: created.incomeType,
+        paymentMethod: created.paymentMethod,
+        reference: created.reference,
+        circuitId: data.circuitId,
+        createdBy: user.id,
+      });
       await tx.auditLog.create({
       data: {
         id: uuidv4(),
@@ -113,6 +144,7 @@ export class CircuitFinanceService {
     data: {
       circuitId: string;
       amount: number;
+      currency?: string;
       purpose: string;
       expenseCategory: string;
       description?: string;
@@ -138,6 +170,7 @@ export class CircuitFinanceService {
       id: uuidv4(),
       circuitId: data.circuitId,
       amount: data.amount,
+      currency: data.currency || 'USD',
       purpose: data.purpose,
       expenseCategory: data.expenseCategory,
       description: data.description || null,

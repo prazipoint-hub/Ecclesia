@@ -61,6 +61,8 @@ describe.each(suites)('$name finance', (s) => {
     s.account().findUnique.mockResolvedValue({ circuitId: CIR, openingBalance: opening });
     s.receipts().aggregate.mockResolvedValue({ _sum: { amount: income } });
     s.exps().aggregate.mockResolvedValue({ _sum: { amount: committed } });
+    s.receipts().groupBy.mockResolvedValue([]);
+    s.exps().groupBy.mockResolvedValue([]);
   };
   const exp = (over: Record<string, unknown> = {}) => ({ id: EXP, circuitId: CIR, amount: 40, status: 'SUBMITTED', requestedBy: 'treasurer', ...over });
 
@@ -89,7 +91,7 @@ describe.each(suites)('$name finance', (s) => {
       for (const m of [s.receipts(), s.exps()]) { m.findMany.mockResolvedValue([]); m.count.mockResolvedValue(0); }
       const res = await request(app).get(`${s.base}/dashboard`).set(as(s.perms.view));
       expect(res.status).toBe(200);
-      expect(res.body.summary).toEqual({ openingBalance: 500, totalIncome: 300, totalExpense: 120, currentBalance: 680 });
+      expect(res.body.summary).toEqual({ openingBalance: 500, totalIncome: 300, totalExpense: 120, currentBalance: 680, byCurrency: [] });
       expect(s.receipts().aggregate.mock.calls[0][0].where).toEqual({ circuitId: CIR, status: { not: 'VOIDED' } });
       expect(s.exps().aggregate.mock.calls[0][0].where).toEqual({ circuitId: CIR, status: { in: ['APPROVED', 'PAID'] } });
       expect(s.exps().findMany.mock.calls[0][0].where).toEqual({ circuitId: CIR, status: 'SUBMITTED' });

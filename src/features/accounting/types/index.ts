@@ -39,7 +39,13 @@ const JournalLineSchema = z
   .strict()
   .refine((l) => (l.debit > 0) !== (l.credit > 0), 'A line must have either a debit or a credit, not both and not neither');
 export const JournalSchema = z
-  .object({ description: note(300), postDate: day, lines: z.array(JournalLineSchema).min(2).max(100) })
+  .object({
+    description: note(300), postDate: day, lines: z.array(JournalLineSchema).min(2).max(100),
+    currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('USD'),
+    transactionReference: z.string().trim().min(1).max(120).optional(),
+    paymentMethod: z.enum(['CASH', 'BANK_TRANSFER', 'MOBILE_MONEY', 'CHEQUE', 'OTHER']).optional(),
+    costCentreId: id.optional(), committeeId: id.optional(), organizationId: id.optional(), circuitId: id.optional(), sectionId: id.optional(),
+  })
   .strict();
 export const ReverseSchema = z.object({ reason: note(500), postDate: day.optional() }).strict();
 export const VoidReceiptSchema = z.object({ reason: note(500) }).strict();
@@ -62,20 +68,22 @@ export const OpeningBalanceSchema = z
   .strict();
 
 // ---- reports
-export const ReportQuerySchema = z.object({ from: day.optional(), to: day.optional(), asOf: day.optional() });
+export const ReportQuerySchema = z.object({ from: day.optional(), to: day.optional(), asOf: day.optional(), currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('USD') });
 export const LedgerQuerySchema = z.object({ from: day.optional(), to: day.optional() });
 
 // ---- budgets
-const BudgetItemSchema = z.object({ accountId: id, fundId: id.optional(), amount: positiveMoney }).strict();
+const BudgetItemSchema = z.object({ accountId: id, fundId: id.optional(), costCentreId: id.optional(), amount: positiveMoney }).strict();
 export const CreateBudgetSchema = z
-  .object({ name: note(100), fiscalYear: z.number().int().min(2000).max(2100), items: z.array(BudgetItemSchema).min(1).max(300) })
+  .object({ name: note(100), fiscalYear: z.number().int().min(2000).max(2100), currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default('USD'), items: z.array(BudgetItemSchema).min(1).max(300) })
   .strict();
 export const UpdateBudgetSchema = CreateBudgetSchema.partial().strict().refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 // ---- funds
-export const CreateFundSchema = z.object({ name: note(100), description: note(300).optional(), isRestricted: z.boolean().default(false) }).strict();
+export const CreateFundSchema = z.object({ name: note(100), description: note(300).optional(), isRestricted: z.boolean().default(false), restrictionPurpose: note(300).optional() }).strict().superRefine((value, ctx) => {
+  if (value.isRestricted && !value.restrictionPurpose) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Restricted funds require a permitted purpose', path: ['restrictionPurpose'] });
+});
 export const UpdateFundSchema = z
-  .object({ name: note(100), description: z.string().trim().max(300).nullable(), isRestricted: z.boolean(), isActive: z.boolean() })
+  .object({ name: note(100), description: z.string().trim().max(300).nullable(), isRestricted: z.boolean(), restrictionPurpose: z.string().trim().min(1).max(300).nullable(), isActive: z.boolean() })
   .partial()
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');

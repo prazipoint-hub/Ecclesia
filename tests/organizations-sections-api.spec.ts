@@ -27,7 +27,7 @@ const ORG = '44444444-4444-4444-8444-444444444444';
 const MEMBER = '55555555-5555-4555-8555-555555555555';
 
 const as = (...permissions: string[]) => ({
-  Authorization: `Bearer ${jwt.sign({ sub: 'user-1', email: 'u1@example.com', churchId: CHURCH, memberId: 'member-1', permissions, sessionId: 's1', tokenId: 't1' }, jwtSecret, { expiresIn: '5m' })}`,
+  Authorization: `Bearer ${jwt.sign({ sub: permissions.length ? permissions.join('__') : 'none', email: 'u1@example.com', churchId: CHURCH, memberId: 'member-1', permissions, sessionId: 's1', tokenId: 't1' }, jwtSecret, { expiresIn: '5m' })}`,
 });
 const section = (over: Record<string, unknown> = {}) => ({ id: SECTION, churchId: CHURCH, name: 'North', code: 'N', ...over });
 const org = (over: Record<string, unknown> = {}) => ({ id: ORG, churchId: CHURCH, name: 'Women', organizationType: 'RRW', ...over });
@@ -37,6 +37,13 @@ beforeEach(() => {
   prisma.session.findFirst.mockResolvedValue({ id: 's1', deviceId: null });
   prisma.$transaction.mockImplementation((async (arg: unknown) => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg as unknown[]))) as never);
   prisma.auditLog.create.mockResolvedValue({});
+  // Requests that declare an organisation permission are modelled as having the
+  // matching scoped grant for ORG. This keeps the API tests honest: the service
+  // must still reject an altered organisation id rather than trusting the JWT.
+  prisma.scopedRoleAssignment.findMany.mockImplementation(async ({ where }: any) => {
+    const permissions = String(where.userId).split('__').filter((x) => x !== 'none');
+    return permissions.map((name) => ({ scopeType: 'ORGANIZATION', scopeId: ORG, role: { permissions: [{ permission: { name } }] } }));
+  });
 });
 
 describe('sections', () => {
@@ -113,8 +120,10 @@ describe('sections', () => {
       prisma.section.findUnique.mockResolvedValue(section());
       prisma.member.findUnique.mockResolvedValue({ id: MEMBER, churchId: CHURCH });
       prisma.role.upsert.mockResolvedValue({ id: 'role-1' });
-      prisma.leadershipAssignment.updateMany.mockResolvedValue({ count: 1 });
-      prisma.leadershipAssignment.create.mockImplementation((async ({ data }: any) => data) as never);
+      prisma.positionDefinition.upsert.mockResolvedValue({ id: 'pos-section-treasurer' });
+      prisma.appointment.updateMany.mockResolvedValue({ count: 1 });
+      prisma.appointment.create.mockImplementation((async ({ data }: any) => ({ id: 'appt-1', ...data })) as never);
+      prisma.user.findUnique.mockResolvedValue(null);
     };
 
     test('ends the previous holder of the position and starts the new one', async () => {
@@ -122,10 +131,10 @@ describe('sections', () => {
       const res = await assign({ ...body, effectiveDate: '2026-02-01T00:00:00.000Z' });
       expect(res.status).toBe(201);
       expect(prisma.role.upsert.mock.calls[0][0].where).toEqual({ churchId_name: { churchId: CHURCH, name: 'Section TREASURER' } });
-      expect(prisma.leadershipAssignment.updateMany.mock.calls[0][0]).toMatchObject({ where: { sectionId: SECTION, position: 'TREASURER', endDate: null } });
-      expect(prisma.leadershipAssignment.updateMany.mock.calls[0][0].data.endDate).toBeInstanceOf(Date);
-      expect(prisma.leadershipAssignment.create.mock.calls[0][0].data).toMatchObject({ churchId: CHURCH, sectionId: SECTION, memberId: MEMBER, roleId: 'role-1', endDate: null });
-      expect(prisma.leadershipAssignment.create.mock.calls[0][0].data.startDate.toISOString()).toBe('2026-02-01T00:00:00.000Z');
+      expect(prisma.appointment.updateMany.mock.calls[0][0]).toMatchObject({ where: { sectionId: SECTION, status: 'ACTIVE' } });
+      expect(prisma.appointment.updateMany.mock.calls[0][0].data.termEnd).toBeInstanceOf(Date);
+      expect(prisma.appointment.create.mock.calls[0][0].data).toMatchObject({ churchId: CHURCH, sectionId: SECTION, memberId: MEMBER, positionId: 'pos-section-treasurer', scopeType: 'SECTION', scopeId: SECTION, status: 'ACTIVE' });
+      expect(prisma.appointment.create.mock.calls[0][0].data.termStart.toISOString()).toBe('2026-02-01T00:00:00.000Z');
       expect(prisma.auditLog.create.mock.calls[0][0].data.action).toBe('SECTION_LEADERSHIP_ASSIGNED');
     });
 
@@ -137,7 +146,7 @@ describe('sections', () => {
       expect((await assign()).status).toBe(404);
       prisma.section.findUnique.mockResolvedValue(section({ churchId: OTHER_CHURCH }));
       expect((await assign()).status).toBe(404);
-      expect(prisma.leadershipAssignment.create).not.toHaveBeenCalled();
+      expect(prisma.appointment.create).not.toHaveBeenCalled();
     });
 
     test('the member must belong to the section church', async () => {
@@ -170,15 +179,23 @@ describe('organizations', () => {
     expect(prisma.organization.findMany).not.toHaveBeenCalled();
   });
 
-  test('detail includes the active member count; other churches are 404', async () => {
+  test('an organisation grant cannot be replayed against an altered organisation id', async () => {
+    const altered = '66666666-6666-4666-8666-666666666666';
+    prisma.organization.findUnique.mockResolvedValue(org({ id: altered }));
+    expect((await request(app).get(`/api/v2/organizations/${altered}/dashboard`).set(as('organization:view'))).status).toBe(403);
+    expect((await request(app).post(`/api/v2/organizations/${altered}/members`).set(as('organization:manage')).send({ memberId: MEMBER })).status).toBe(403);
+    expect(prisma.organizationMembership.create).not.toHaveBeenCalled();
+  });
+
+  test('detail includes active member count and never trusts a flat cross-church token', async () => {
     prisma.organization.findUnique.mockResolvedValue(org());
     prisma.organizationMembership.count.mockResolvedValue(12);
-    const res = await request(app).get(`/api/v2/organizations/${ORG}`).set(as());
+    const res = await request(app).get(`/api/v2/organizations/${ORG}`).set(as('organization:view'));
     expect(res.body.memberCount).toBe(12);
     expect(prisma.organizationMembership.count.mock.calls[0][0].where).toEqual({ organizationId: ORG, membershipStatus: 'ACTIVE' });
     prisma.organization.findUnique.mockResolvedValue(org({ churchId: OTHER_CHURCH }));
-    expect((await request(app).get(`/api/v2/organizations/${ORG}`).set(as())).status).toBe(404);
-    expect((await request(app).get(`/api/v2/organizations/${ORG}`).set(as('organization:view:all_churches'))).status).toBe(200);
+    expect((await request(app).get(`/api/v2/organizations/${ORG}`).set(as())).status).toBe(403);
+    expect((await request(app).get(`/api/v2/organizations/${ORG}`).set(as('organization:view', 'organization:view:all_churches'))).status).toBe(200);
   });
 
   describe('create', () => {
@@ -238,7 +255,7 @@ describe('organizations', () => {
       expect((await add({ memberId: MEMBER, membershipStatus: 'GONE' })).status).toBe(400);
       expect((await add({ memberId: '' })).status).toBe(400);
       prisma.organization.findUnique.mockResolvedValue(null);
-      expect((await add()).status).toBe(404);
+      expect((await add()).status).toBe(403);
       happy();
       prisma.organization.findUnique.mockResolvedValue(org({ churchId: OTHER_CHURCH }));
       expect((await add()).status).toBe(404);
@@ -267,7 +284,7 @@ describe('organizations', () => {
       const existing = await request(app).get(`/api/v2/organizations/${ORG}/members`).set(as());
       expect(missing.status).toBe(existing.status);
       expect(missing.status).not.toBe(404);
-      expect(prisma.organization.findUnique).toHaveBeenCalledTimes(0);
+      expect(prisma.organization.findUnique).toHaveBeenCalledTimes(2);
     });
 
     test('listing members needs organization:view and passes status and paging through', async () => {
@@ -288,8 +305,9 @@ describe('organizations', () => {
       prisma.organization.findUnique.mockResolvedValue(org());
       prisma.member.findUnique.mockResolvedValue({ id: MEMBER, churchId: CHURCH });
       prisma.organizationMembership.findFirst.mockResolvedValue({ id: 'm1' });
-      prisma.organizationRoleAssignment.updateMany.mockResolvedValue({ count: 1 });
-      prisma.organizationRoleAssignment.create.mockImplementation((async ({ data }: any) => data) as never);
+      prisma.role.upsert.mockResolvedValue({ id: 'role-1' });
+      prisma.positionDefinition.upsert.mockResolvedValue({ id: 'position-1' });
+      prisma.appointment.upsert.mockImplementation((async ({ create }: any) => ({ id: 'appointment-1', ...create })) as never);
     };
 
     test('replaces the current holder of the position', async () => {
@@ -297,8 +315,9 @@ describe('organizations', () => {
       const res = await assign({ memberId: MEMBER, position: 'Treasurer', startDate: '2026-03-01T00:00:00.000Z' });
       expect(res.status).toBe(201);
       expect(prisma.organizationMembership.findFirst.mock.calls[0][0].where).toEqual({ organizationId: ORG, memberId: MEMBER, membershipStatus: 'ACTIVE' });
-      expect(prisma.organizationRoleAssignment.updateMany.mock.calls[0][0].where).toEqual({ organizationId: ORG, position: 'Treasurer', endDate: null });
-      expect(prisma.organizationRoleAssignment.create.mock.calls[0][0].data).toMatchObject({ organizationId: ORG, memberId: MEMBER, position: 'Treasurer', endDate: null });
+      expect(prisma.organizationRoleAssignment.updateMany).not.toHaveBeenCalled();
+      expect(prisma.organizationRoleAssignment.create).not.toHaveBeenCalled();
+      expect(prisma.appointment.upsert.mock.calls[0][0].create).toMatchObject({ churchId: CHURCH, memberId: MEMBER, scopeType: 'ORGANIZATION', scopeId: ORG, positionId: 'position-1' });
       expect(prisma.auditLog.create.mock.calls[0][0].data.action).toBe('ORGANIZATION_ROLE_ASSIGNED');
     });
 
@@ -306,11 +325,11 @@ describe('organizations', () => {
       expect((await assign({ memberId: MEMBER, position: '' })).status).toBe(400);
       expect((await assign({ memberId: MEMBER, position: 'X', startDate: 'soon' })).status).toBe(400);
       prisma.organization.findUnique.mockResolvedValue(null);
-      expect((await assign()).status).toBe(404);
+      expect((await assign()).status).toBe(403);
       happy();
       prisma.member.findUnique.mockResolvedValue({ id: MEMBER, churchId: OTHER_CHURCH });
       expect((await assign()).status).toBe(404);
-      expect(prisma.organizationRoleAssignment.create).not.toHaveBeenCalled();
+      expect(prisma.appointment.upsert).not.toHaveBeenCalled();
     });
 
     test('a non-member cannot hold a role (409)', async () => {
@@ -322,8 +341,7 @@ describe('organizations', () => {
       happy();
       prisma.organizationMembership.findFirst.mockResolvedValue(null);
       await assign();
-      expect(prisma.organizationRoleAssignment.updateMany).not.toHaveBeenCalled();
-      expect(prisma.organizationRoleAssignment.create).not.toHaveBeenCalled();
+      expect(prisma.appointment.upsert).not.toHaveBeenCalled();
     });
   });
 
@@ -331,20 +349,20 @@ describe('organizations', () => {
     test('needs organization:view and gathers leadership, account and upcoming events', async () => {
       prisma.organization.findUnique.mockResolvedValue(org());
       prisma.organizationMembership.count.mockResolvedValue(4);
-      prisma.organizationRoleAssignment.findMany.mockResolvedValue([{ id: 'r' }]);
+      prisma.appointment.findMany.mockResolvedValue([{ id: 'r' }]);
       prisma.organizationFinancialAccount.findUnique.mockResolvedValue({ currentBalance: 10 });
       prisma.event.findMany.mockResolvedValue([]);
       expect([401, 403]).toContain((await request(app).get(`/api/v2/organizations/${ORG}/dashboard`).set(as())).status);
       const res = await request(app).get(`/api/v2/organizations/${ORG}/dashboard`).set(as('organization:view'));
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ activeMembers: 4, leadership: [{ id: 'r' }], financialAccount: { currentBalance: 10 } });
-      expect(prisma.organizationRoleAssignment.findMany.mock.calls[0][0].where).toEqual({ organizationId: ORG, endDate: null });
-      expect(prisma.event.findMany.mock.calls[0][0]).toMatchObject({ where: { organizationId: ORG }, take: 5 });
+      expect(prisma.appointment.findMany.mock.calls[0][0].where).toMatchObject({ scopeType: 'ORGANIZATION', scopeId: ORG, status: 'ACTIVE' });
+      expect(prisma.event.findMany.mock.calls[0][0]).toMatchObject({ where: { organizationId: ORG }, take: 50 });
     });
 
-    test('another church organization is 404', async () => {
+    test('a scoped appointment can view its exact organization outside the home church', async () => {
       prisma.organization.findUnique.mockResolvedValue(org({ churchId: OTHER_CHURCH }));
-      expect((await request(app).get(`/api/v2/organizations/${ORG}/dashboard`).set(as('organization:view'))).status).toBe(404);
+      expect((await request(app).get(`/api/v2/organizations/${ORG}/dashboard`).set(as('organization:view'))).status).toBe(200);
     });
   });
 });

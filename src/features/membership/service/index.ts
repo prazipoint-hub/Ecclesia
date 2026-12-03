@@ -2,6 +2,7 @@ import { membershipRepository } from '../repository';
 import { prisma } from '@/database';
 import { AuthorizedUser } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
+import { assertAt } from '@/features/access/service/scope';
 
 export class MembershipStatusChangeService {
   /**
@@ -19,11 +20,6 @@ export class MembershipStatusChangeService {
     },
     user: AuthorizedUser
   ) {
-    // Authorization: user must have membership:status:request permission
-    if (!user.permissions.includes('membership:status:request')) {
-      throw new Error('Unauthorized: membership:status:request permission required');
-    }
-
     // Fetch member
     const member = await prisma.member.findUnique({
       where: { id: data.memberId },
@@ -33,10 +29,7 @@ export class MembershipStatusChangeService {
       throw new Error('Member not found');
     }
 
-    // Verify user is in same church
-    if (member.churchId !== user.churchId) {
-      throw new Error('Unauthorized: cannot request status change for member in another church');
-    }
+    await assertAt(user, 'membership:status:request', { type: 'CHURCH', id: member.churchId });
 
     // Certain status changes require specific handling
     let proposedStatus = data.proposedStatus;
@@ -91,9 +84,11 @@ export class MembershipStatusChangeService {
       throw new Error('Status change request not found');
     }
 
-    // Authorization: user must be from same church or have permission to view all
+    // Existing members may read their own church's request history. Cross-church
+    // access still requires either the explicit historical global grant or an
+    // active scoped view appointment at the target Church.
     if (request.member.churchId !== user.churchId && !user.permissions.includes('membership:view:all_churches')) {
-      throw new Error('Unauthorized: cannot view this request');
+      await assertAt(user, 'membership:status:view', { type: 'CHURCH', id: request.member.churchId });
     }
 
     return request;
@@ -103,13 +98,8 @@ export class MembershipStatusChangeService {
    * List pending status change requests (for pastors)
    */
   async listPendingRequests(churchId: string, user: AuthorizedUser, options?: { skip?: number; take?: number }) {
-    // Authorization: user must have membership:status:approve permission
-    if (!user.permissions.includes('membership:status:approve')) {
-      throw new Error('Unauthorized: membership:status:approve permission required');
-    }
-
-    if (churchId !== user.churchId && !user.permissions.includes('membership:status:approve:all_churches')) {
-      throw new Error('Unauthorized: cannot view requests for another church');
+    if (!user.permissions.includes('membership:status:approve:all_churches')) {
+      await assertAt(user, 'membership:status:approve', { type: 'CHURCH', id: churchId });
     }
 
     return membershipRepository.listPendingRequests(churchId, options);
@@ -120,20 +110,14 @@ export class MembershipStatusChangeService {
    * This is THE critical workflow: approval changes the member's actual status in the database
    */
   async approveStatusChange(requestId: string, user: AuthorizedUser) {
-    // Authorization: user must have membership:status:approve permission (pastor)
-    if (!user.permissions.includes('membership:status:approve')) {
-      throw new Error('Unauthorized: membership:status:approve permission required');
-    }
-
     // Fetch the request
     const request = await membershipRepository.getStatusChangeRequest(requestId);
     if (!request) {
       throw new Error('Status change request not found');
     }
 
-    // Verify user is in same church
-    if (request.member.churchId !== user.churchId && !user.permissions.includes('membership:status:approve:all_churches')) {
-      throw new Error('Unauthorized: cannot approve request for another church');
+    if (!user.permissions.includes('membership:status:approve:all_churches')) {
+      await assertAt(user, 'membership:status:approve', { type: 'CHURCH', id: request.member.churchId });
     }
 
     // Verify request is still pending
@@ -199,20 +183,14 @@ export class MembershipStatusChangeService {
    * Reject membership status change (Pastor only)
    */
   async rejectStatusChange(requestId: string, rejectionReason: string, user: AuthorizedUser) {
-    // Authorization: user must have membership:status:approve permission
-    if (!user.permissions.includes('membership:status:approve')) {
-      throw new Error('Unauthorized: membership:status:approve permission required');
-    }
-
     // Fetch the request
     const request = await membershipRepository.getStatusChangeRequest(requestId);
     if (!request) {
       throw new Error('Status change request not found');
     }
 
-    // Verify user is in same church
-    if (request.member.churchId !== user.churchId && !user.permissions.includes('membership:status:approve:all_churches')) {
-      throw new Error('Unauthorized: cannot reject request for another church');
+    if (!user.permissions.includes('membership:status:approve:all_churches')) {
+      await assertAt(user, 'membership:status:approve', { type: 'CHURCH', id: request.member.churchId });
     }
 
     // Verify request is still pending
@@ -269,7 +247,7 @@ export class MembershipStatusChangeService {
     }
 
     if (member.churchId !== user.churchId && !user.permissions.includes('member:view:all_churches')) {
-      throw new Error('Unauthorized: cannot view history for member in another church');
+      await assertAt(user, 'member:view', { type: 'CHURCH', id: member.churchId });
     }
 
     return membershipRepository.getApprovalHistory(memberId);

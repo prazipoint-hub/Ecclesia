@@ -13,8 +13,8 @@ export class CashSessionService {
   async open(user: AuthorizedUser, openingBalance: number, currency?: string) {
     require(user, 'finance:cash_session:manage');
     if (!user.memberId) throw new ForbiddenError('Forbidden: a member-linked account is required to handle cash');
-    // One open session per cashier. Other cashiers, and sessions still awaiting review, never block a new one.
-    if (await repository.findOpenCashSession(user.churchId, user.memberId)) throw new ConflictError('You already have an open cash session. Submit it before opening another.');
+    // One active session per cashier. A rejected handover must be corrected before another is opened.
+    if (await repository.findOpenCashSession(user.churchId, user.memberId)) throw new ConflictError('You already have a cash session to complete. Submit or correct it before opening another.');
     const account = (await repository.findFinanceAccount(user.churchId)) ?? (await repository.createFinanceAccount(user.churchId));
     const session = await repository.createCashSession({ churchId: user.churchId, accountId: account.id, openingBalance: D(openingBalance), handledBy: user.memberId, status: 'OPEN', ...(currency ? { currency } : {}) });
     await this.audit(user, 'CASH_SESSION_OPENED', session.id, { openingBalance });
@@ -47,7 +47,7 @@ export class CashSessionService {
     return this.view((await repository.findCashSession(id))!);
   }
 
-  /** Live view of an open session so the cashier can see what the count should be before counting. */
+  /** Live view of an open or rejected session so the cashier can submit or correct it. */
   async current(user: AuthorizedUser) {
     require(user, 'finance:cash_session:manage');
     const session = await repository.findOpenCashSession(user.churchId, user.memberId);

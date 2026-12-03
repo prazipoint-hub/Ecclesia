@@ -31,13 +31,14 @@ export const ChurchDashboardPage = () => {
               <div className="grid gap-3 sm:grid-cols-3">
                 {Object.entries(d.finance.incomeThisMonth).map(([currency, amount]) => <Tile key={currency} name={`Income this month (${currency})`} value={money(amount)} />)}
                 {Object.keys(d.finance.incomeThisMonth).length === 0 && <Tile name="Income this month" value={money(0)} />}
-                <Tile name="Spending this month" value={money(d.finance.spendingThisMonth)} />
+                {Object.entries(d.finance.spendingThisMonthByCurrency ?? {}).map(([currency, amount]) => <Tile key={`spend-${currency}`} name={`Spending this month (${currency})`} value={money(amount)} />)}
+                {Object.keys(d.finance.spendingThisMonthByCurrency ?? {}).length === 0 && <Tile name="Spending this month (USD)" value={money(0)} />}
                 <Tile name="Awaiting approval" value={d.finance.awaitingApproval} hint="Expenditure requests" />
               </div>
-              {Object.keys(d.finance.incomeThisMonthByType).length > 0 && (
-                <p className="text-sm text-gray-600">By type: {Object.entries(d.finance.incomeThisMonthByType).map(([t, v]) => `${label(t)} ${money(v)}`).join(' · ')}</p>
+              {Object.keys(d.finance.incomeThisMonthByTypeAndCurrency ?? {}).length > 0 && (
+                <p className="text-sm text-gray-600">By type: {Object.entries(d.finance.incomeThisMonthByTypeAndCurrency ?? {}).map(([key, value]) => { const [type, currency] = key.split(':'); return `${label(type)} ${currency} ${money(value)}`; }).join(' · ')}</p>
               )}
-              <IncomeSpendingBars months={d.finance.months} />
+              {Object.entries(d.finance.monthsByCurrency ?? {}).map(([currency, months]) => <div key={currency}><h3 className="mb-2 text-sm font-semibold text-gray-700">Currency: {currency}</h3><IncomeSpendingBars months={months} /></div>)}
               <p className="text-xs text-gray-500">{d.finance.note}</p>
               {d.finance.truncated && <p role="note" className="text-xs text-amber-700">Only the first 5,000 records were counted, so these figures are incomplete.</p>}
             </Block>

@@ -226,7 +226,7 @@ describe('independent sessions and receipt attribution', () => {
     prisma.cashSession.create.mockResolvedValue(session());
     const open = () => request(app).post(base).set(CASHIER()).send({ openingBalance: 50, currency: 'zwg' });
     expect((await open()).status).toBe(201);
-    expect(prisma.cashSession.findFirst.mock.calls[0][0].where).toEqual({ churchId: 'church-1', status: 'OPEN', handledBy: 'm-cash' });
+    expect(prisma.cashSession.findFirst.mock.calls[0][0].where).toEqual({ churchId: 'church-1', status: { in: ['OPEN', 'REJECTED'] }, handledBy: 'm-cash' });
     expect(prisma.cashSession.create.mock.calls[0][0].data).toMatchObject({ currency: 'ZWG', handledBy: 'm-cash', status: 'OPEN' });
     prisma.cashSession.findFirst.mockResolvedValue(session());
     expect((await open()).status).toBe(409);

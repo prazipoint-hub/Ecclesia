@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { Check, Download } from 'lucide-react';
 import { MainLayout } from '@/components/Layout/MainLayout';
 import { EmptyBlock, ErrorBlock, formatDate, primaryBtn, secondaryBtn } from '@/pages/account/shared';
 import { AdminHeader, NoAccess } from '@/pages/admin/adminShared';
@@ -20,6 +20,19 @@ const readFile = (file: File) =>
     reader.onerror = () => reject(new Error('The file could not be read.'));
     reader.readAsText(file);
   });
+
+const IMPORT_STEPS = ['Template', 'Upload', 'Validate', 'Correct issues', 'Confirm', 'Summary'];
+
+const ImportSteps = ({ current }: { current: number }) => (
+  <ol className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6" aria-label={`Import step ${current} of ${IMPORT_STEPS.length}`}>
+    {IMPORT_STEPS.map((label, index) => {
+      const step = index + 1;
+      const complete = step < current;
+      const active = step === current;
+      return <li key={label} className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 ${active ? 'border-primary-300 bg-primary-50 text-primary-800' : complete ? 'border-gray-200 bg-white text-gray-700' : 'border-gray-200 bg-gray-50 text-gray-400'}`}><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${active ? 'bg-primary-700 text-white' : complete ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-200 text-gray-500'}`}>{complete ? <Check className="h-3.5 w-3.5" /> : step}</span><span className="text-xs font-semibold">{label}</span></li>;
+    })}
+  </ol>
+);
 
 export const MemberImportPage = () => {
   const permissions = useAuthStore((s) => s.user?.permissions);
@@ -76,10 +89,11 @@ export const MemberImportPage = () => {
 
   const hasErrors = (preview?.errorCount ?? 0) > 0;
   const canImport = Boolean(preview) && (preview?.validRows ?? 0) > 0 && (!hasErrors || skipInvalid) && !result;
+  const currentStep = result ? 6 : preview ? (hasErrors && !skipInvalid ? 4 : 5) : file ? 3 : 2;
 
   return (
     <MainLayout>
-      <div className="mx-auto max-w-4xl space-y-6">
+      <div className="mx-auto max-w-5xl space-y-6">
         <AdminHeader
           title="Import members"
           subtitle="Upload a CSV, check it, then import. Nothing is saved until you confirm."
@@ -89,7 +103,8 @@ export const MemberImportPage = () => {
           <NoAccess permission="member:import" />
         ) : (
           <>
-            <section className="space-y-4 rounded-md border border-gray-200 bg-white p-6 shadow-sm">
+            <ImportSteps current={currentStep} />
+            <section className="space-y-4 rounded-card border border-gray-300 bg-white p-6 shadow-card">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm text-gray-600">
                   Required columns: <code>firstName</code>, <code>lastName</code>. Up to 5,000 rows and 5 MB per file.
@@ -117,7 +132,7 @@ export const MemberImportPage = () => {
             </section>
 
             {preview && !result && (
-              <section className="space-y-4 rounded-md border border-gray-200 bg-white p-6 shadow-sm" aria-label="Preview">
+              <section className="space-y-4 rounded-card border border-gray-300 bg-white p-6 shadow-card" aria-label="Preview">
                 <h2 className="text-lg font-medium text-gray-900">Check results</h2>
                 <p role="status" className="text-sm text-gray-700">
                   {preview.validRows} of {preview.totalRows} rows are ready to import

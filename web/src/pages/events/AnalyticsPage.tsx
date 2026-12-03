@@ -62,7 +62,7 @@ export const AnalyticsPage = () => {
               <ul className="flex flex-wrap gap-4 text-sm">{Object.entries(data.checkInMethods).map(([method, n]) => <li key={method}><span className="font-medium">{n}</span> {label(method)}</li>)}</ul>
             )}
           </section>
-          <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+          <div className="data-table-shell data-table-scroll">
             <table className="min-w-full divide-y divide-gray-200">
               <thead><tr><th className={th}>Event</th><th className={th}>When</th><th className={th}>Present</th><th className={th}>Registered</th><th className={th}>Expected</th><th className={th}>Rate</th></tr></thead>
               <tbody className="divide-y divide-gray-100">

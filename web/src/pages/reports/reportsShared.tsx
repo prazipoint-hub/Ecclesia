@@ -30,13 +30,13 @@ const LINKS: Array<{ to: string; label: string; permission?: string; end?: boole
 export const ReportsNav = () => {
   const has = usePermissions();
   return (
-    <nav aria-label="Report sections" className="flex gap-1 overflow-x-auto rounded-md border border-gray-200/80 bg-white p-1.5 shadow-sm">
+    <nav aria-label="Report sections" className="tab-list">
       {LINKS.filter((l) => !l.permission || has(l.permission)).map((link) => (
         <NavLink
           key={link.to}
           to={link.to}
           end={link.end}
-          className={({ isActive }) => `min-h-9 shrink-0 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}`}
+          className={({ isActive }) => `tab-trigger ${isActive ? 'active' : 'hover:bg-primary-50 hover:text-primary-700'}`}
         >
           {link.label}
         </NavLink>
@@ -49,7 +49,7 @@ export const Shell = ({ title, subtitle, action, permission, children }: { title
   const has = usePermissions();
   return (
     <MainLayout>
-      <div className="mx-auto max-w-[1440px] space-y-6">
+      <div className="app-page">
         <AdminHeader title={title} subtitle={subtitle} action={action} />
         <ReportsNav />
         {permission && !has(permission) ? <NoAccess permission={permission} /> : children}

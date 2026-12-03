@@ -39,6 +39,7 @@ export const CreateCircuitReceiptSchema = z.object({
 export const CreateCircuitExpenditureSchema = z.object({
   circuitId: z.string().min(1).max(64),
   amount: money,
+  currency: z.string().min(1).max(10).default('USD'),
   purpose: z.string().min(1),
   expenseCategory: z.string(),
   description: z.string().optional(),

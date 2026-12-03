@@ -36,7 +36,7 @@ export const PeriodsPage = () => {
 
   return (
     <MainLayout>
-      <div className="space-y-6">
+      <div className="app-page">
         <AdminHeader title="Financial periods" subtitle="Closing a period blocks new postings inside it." action={canManage && <button type="button" className={primaryBtn} onClick={() => setAdding(true)}>Add period</button>} />
         <FinanceNav />
         {!has('finance:view') ? <NoAccess permission="finance:view" /> : periods.isLoading ? <LoadingBlock /> : periods.error ? (

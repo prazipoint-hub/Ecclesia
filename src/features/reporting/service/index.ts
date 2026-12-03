@@ -3,6 +3,7 @@ import { administrativeReportRepository } from '../repository/administrative';
 import { auditReportRepository } from '../repository/audit';
 import { prisma } from '@/database';
 import { AuthorizedUser } from '@/types';
+import { assertAt, type Scope } from '@/features/access/service/scope';
 import { v4 as uuidv4 } from 'uuid';
 import { strToU8, zipSync } from 'fflate';
 import PDFDocument from 'pdfkit';
@@ -30,6 +31,11 @@ type ExportedReport = {
  * 5. All report generation is audited
  */
 export class ReportingService {
+  private scopeFor(data: { churchId: string; organizationId?: string; sectionId?: string }): Scope {
+    if (data.organizationId) return { type: 'ORGANIZATION', id: data.organizationId };
+    if (data.sectionId) return { type: 'SECTION', id: data.sectionId };
+    return { type: 'CHURCH', id: data.churchId };
+  }
   /**
    * Generate financial report
    * Authorization: Must have report:view:financial permission for requested scope
@@ -48,9 +54,7 @@ export class ReportingService {
     user: AuthorizedUser
   ) {
     // Authorization
-    if (!user.permissions.includes('report:view:financial')) {
-      throw new Error('Unauthorized: report:view:financial permission required');
-    }
+    await assertAt(user, 'report:view:financial', this.scopeFor(data));
 
     // Scope validation
     if (data.churchId !== user.churchId && !user.permissions.includes('report:view:all_churches')) {
@@ -67,9 +71,7 @@ export class ReportingService {
         throw new Error('Organization not found in this church');
       }
 
-      if (!user.permissions.includes('report:view:organization_finance')) {
-        throw new Error('Unauthorized: cannot view organization financial reports');
-      }
+      await assertAt(user, 'report:view:organization_finance', { type: 'ORGANIZATION', id: data.organizationId });
     }
 
     if (data.sectionId) {
@@ -81,9 +83,7 @@ export class ReportingService {
         throw new Error('Section not found in this church');
       }
 
-      if (!user.permissions.includes('report:view:section_finance')) {
-        throw new Error('Unauthorized: cannot view section financial reports');
-      }
+      await assertAt(user, 'report:view:section_finance', { type: 'SECTION', id: data.sectionId });
     }
 
     let reportData: any;
@@ -165,9 +165,7 @@ export class ReportingService {
     },
     user: AuthorizedUser
   ) {
-    if (!user.permissions.includes('report:view:administrative')) {
-      throw new Error('Unauthorized: report:view:administrative permission required');
-    }
+    await assertAt(user, 'report:view:administrative', this.scopeFor(data));
 
     if (data.churchId !== user.churchId && !user.permissions.includes('report:view:all_churches')) {
       throw new Error('Unauthorized: cannot generate reports for another church');
@@ -281,9 +279,7 @@ export class ReportingService {
     },
     user: AuthorizedUser
   ) {
-    if (!user.permissions.includes('report:view:audit')) {
-      throw new Error('Unauthorized: report:view:audit permission required');
-    }
+    await assertAt(user, 'report:view:audit', { type: 'CHURCH', id: data.churchId });
 
     if (data.churchId !== user.churchId && !user.permissions.includes('report:view:all_churches')) {
       throw new Error('Unauthorized: cannot generate reports for another church');

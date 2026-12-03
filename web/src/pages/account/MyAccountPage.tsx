@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bell, BellRing, Heart, Repeat, Target, Wallet, UserRound, Users } from 'lucide-react';
+import { Bell, BellRing, Heart, Repeat, Target, Wallet, UserRound, Users, Contact } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { MainLayout } from '@/components/Layout/MainLayout';
@@ -7,9 +7,12 @@ import { apiClient } from '@/utils/api';
 import type { GivingSummary, MyProfile, NotificationList } from '@/types/account';
 import { PROFILE_KEY } from './MyProfilePage';
 import { ErrorBlock, LoadingBlock, card, formatMoney, titleCase } from './shared';
+import { PageHeader } from '@/components/common/PageHeader';
+import type { ProfileCompletion } from '@/types/treasury';
 
 const links: Array<{ to: string; label: string; description: string; icon: LucideIcon }> = [
   { to: '/my-account/profile', label: 'Profile', description: 'View and update your details', icon: UserRound },
+  { to: '/my-account/completion', label: 'Photo, emergency & family details', description: 'Photo, next of kin, spouse details and dependants', icon: Contact },
   { to: '/my-account/giving', label: 'Giving', description: 'Receipts, totals and statements', icon: Wallet },
   { to: '/give', label: 'Give', description: 'Give your tithes and offerings online', icon: Heart },
   { to: '/my-account/pledges', label: 'Pledges', description: 'Goals you have committed to', icon: Target },
@@ -33,17 +36,18 @@ export const MyAccountPage = () => {
     queryFn: async () =>
       (await apiClient.get<NotificationList>('/api/v2/me/notifications', { params: { page: 1, pageSize: 1 } })).data,
   });
+  const completionQuery = useQuery({
+    queryKey: ['me', 'profile-completion'],
+    queryFn: async () => (await apiClient.get<ProfileCompletion>('/api/v2/me/profile-completion')).data,
+  });
 
   const data = profile.data;
+  const completion = completionQuery.data?.percent ?? 0;
 
   return (
     <MainLayout>
       <div className="mx-auto max-w-5xl space-y-6">
-        <div>
-          <p className="text-sm font-medium uppercase tracking-wider text-primary-600">My Account</p>
-          <h1 className="mt-1 text-2xl font-medium text-gray-900">{data ? `Welcome, ${data.firstName}` : 'Welcome'}</h1>
-          <p className="mt-2 text-gray-600">Your membership, giving and messages in one place.</p>
-        </div>
+        <PageHeader title={data ? `Welcome, ${data.firstName}` : 'My account'} description="Manage your profile, church membership, family, giving and communication preferences." eyebrow="My account" />
 
         {profile.isLoading && <LoadingBlock label="Loading your account…" />}
         {profile.isError && <ErrorBlock error={profile.error} onRetry={() => profile.refetch()} />}
@@ -55,6 +59,7 @@ export const MyAccountPage = () => {
             </h2>
             {data ? (
               <div className="mt-3 space-y-1 text-sm text-gray-700">
+                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-primary-50 text-lg font-bold text-primary-700">{data.firstName.charAt(0)}{data.lastName.charAt(0)}</div>
                 <p className="text-lg font-medium text-gray-900">
                   {data.firstName} {data.lastName}
                 </p>
@@ -62,6 +67,10 @@ export const MyAccountPage = () => {
                 <p>{titleCase(data.membershipStatus)}</p>
                 <p>{data.church.name}</p>
                 {data.section && <p>{data.section.name}</p>}
+                <div className="pt-4">
+                  <div className="flex items-center justify-between text-xs"><span className="font-semibold text-gray-600">Profile completion</span><span className="font-bold text-primary-700">{completion}%</span></div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completion}><span className="block h-full rounded-full bg-primary-600" style={{ width: `${completion}%` }} /></div>
+                </div>
               </div>
             ) : (
               !profile.isError && <p className="mt-3 text-sm text-gray-500">—</p>

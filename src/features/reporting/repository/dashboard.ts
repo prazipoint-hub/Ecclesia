@@ -35,7 +35,7 @@ export class DashboardRepository {
     return prisma.receipt.findMany({ where: { churchId, status: 'ISSUED', issuedAt: { gte: since } }, select: { amount: true, currency: true, incomeType: true, issuedAt: true }, take: 5000 });
   }
   spendingSince(churchId: string, since: Date) {
-    return prisma.expenditure.findMany({ where: { churchId, status: { in: ['APPROVED', 'PAID'] }, approvedAt: { gte: since } }, select: { amount: true, approvedAt: true }, take: 5000 });
+    return prisma.expenditure.findMany({ where: { churchId, status: { in: ['APPROVED', 'PAID'] }, approvedAt: { gte: since } }, select: { amount: true, currency: true, approvedAt: true }, take: 5000 });
   }
   awaitingApproval(churchId: string) {
     return prisma.expenditure.count({ where: { churchId, status: 'SUBMITTED' } });
@@ -44,7 +44,7 @@ export class DashboardRepository {
     return prisma.sectionReceipt.findMany({ where: { sectionId, status: 'ISSUED', issuedAt: { gte: since } }, select: { amount: true, currency: true, issuedAt: true }, take: 5000 });
   }
   sectionSpendingSince(sectionId: string, since: Date) {
-    return prisma.sectionExpenditure.findMany({ where: { sectionId, status: { in: ['APPROVED', 'PAID'] }, approvedAt: { gte: since } }, select: { amount: true, approvedAt: true }, take: 5000 });
+    return prisma.sectionExpenditure.findMany({ where: { sectionId, status: { in: ['APPROVED', 'PAID'] }, approvedAt: { gte: since } }, select: { amount: true, currency: true, approvedAt: true }, take: 5000 });
   }
 
   openCases(churchId: string) {

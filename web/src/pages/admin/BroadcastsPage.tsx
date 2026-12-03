@@ -21,6 +21,7 @@ import {
   type BroadcastInput,
   type BroadcastList,
   type BroadcastStatus,
+  type NotificationCapabilities,
   type NotificationCategory,
   type TemplateList,
 } from '@/types/notifications';
@@ -45,12 +46,6 @@ const STATUS_STYLES: Record<BroadcastStatus, string> = {
 export const StatusBadge = ({ status }: { status: BroadcastStatus }) => (
   <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[status]}`}>{titleCase(status)}</span>
 );
-
-const CHANNEL_OPTIONS: Array<{ value: BroadcastChannel; disabledReason?: string }> = [
-  { value: 'IN_APP' },
-  { value: 'EMAIL' },
-  { value: 'SMS', disabledReason: 'No SMS provider configured' },
-];
 
 const isValidAudience = (audience: Audience) => audience.type === 'ALL' || audience.ids.length > 0;
 
@@ -81,7 +76,7 @@ const useAudienceUnits = (type: 'SECTIONS' | 'ORGANIZATIONS' | 'ALL') => {
 
 // ------------------------------------------------------------------- form
 
-const BroadcastForm = ({ initial, onSaved, onCancel }: { initial?: Broadcast; onSaved: (b: Broadcast) => void; onCancel: () => void }) => {
+const BroadcastForm = ({ initial, smsAvailable, smsLoading, onSaved, onCancel }: { initial?: Broadcast; smsAvailable: boolean; smsLoading: boolean; onSaved: (b: Broadcast) => void; onCancel: () => void }) => {
   const queryClient = useQueryClient();
   const permissions = useAuthStore((state) => state.user?.permissions);
   const canUseTemplates = can(permissions, 'notification:template:manage');
@@ -100,6 +95,11 @@ const BroadcastForm = ({ initial, onSaved, onCancel }: { initial?: Broadcast; on
   });
   const units = useAudienceUnits(audience.type);
   const preview = useAudiencePreview(audience, true);
+  const channelOptions: Array<{ value: BroadcastChannel; disabledReason?: string }> = [
+    { value: 'IN_APP' },
+    { value: 'EMAIL' },
+    { value: 'SMS', ...(!smsAvailable && { disabledReason: smsLoading ? 'Checking SMS configuration…' : 'No SMS provider configured' }) },
+  ];
 
   const save = useMutation({
     mutationFn: async (input: BroadcastInput) =>
@@ -166,7 +166,7 @@ const BroadcastForm = ({ initial, onSaved, onCancel }: { initial?: Broadcast; on
       <fieldset>
         <legend className="mb-1 text-sm font-medium text-gray-700">Channels</legend>
         <div className="flex flex-wrap gap-4">
-          {CHANNEL_OPTIONS.map(({ value, disabledReason }) => (
+          {channelOptions.map(({ value, disabledReason }) => (
             <label key={value} className={`flex items-center gap-2 text-sm ${disabledReason ? 'text-gray-400' : 'text-gray-700'}`}>
               <input
                 type="checkbox"
@@ -391,6 +391,12 @@ export const BroadcastsPage = () => {
   const [form, setForm] = useState<{ initial?: Broadcast } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  const capabilities = useQuery({
+    queryKey: ['notifications', 'capabilities'],
+    queryFn: async () => (await apiClient.get<NotificationCapabilities>('/api/v2/notifications/capabilities')).data,
+    enabled: allowed,
+  });
+
   const list = useQuery({
     queryKey: [...LIST_KEY, page, status],
     queryFn: async () =>
@@ -404,7 +410,7 @@ export const BroadcastsPage = () => {
       <div className="mx-auto max-w-4xl space-y-6">
         <AdminHeader
           title="Broadcasts"
-          subtitle="Send announcements to members by in-app message and email."
+          subtitle="Send announcements to members by in-app message, email and configured SMS."
           action={allowed && !form && (
             <button type="button" className={primaryBtn} onClick={() => { setSelectedId(null); setForm({}); }}>
               New broadcast
@@ -416,6 +422,8 @@ export const BroadcastsPage = () => {
         {allowed && form && (
           <BroadcastForm
             initial={form.initial}
+            smsAvailable={capabilities.data?.sms.available === true}
+            smsLoading={capabilities.isLoading}
             onCancel={() => setForm(null)}
             onSaved={(saved) => {
               setForm(null);

@@ -1,6 +1,6 @@
 export type RoleAssignment = {
   id: string;
-  sectionId: string | null;
+  sectionId?: string | null;
   role: {
     id: string;
     name: string;

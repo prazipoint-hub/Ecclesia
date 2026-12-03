@@ -4,12 +4,9 @@ import type { AuthorizedUser } from '@/types';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/types/errors';
 import { meetingRepository as repository } from '../repository/meetings';
 import type { CreateMeetingInput, DecisionInput, MeetingListQuery, UpdateDecisionInput, UpdateMeetingInput } from '../types/meetings';
+import { assertAt } from '@/features/access/service/scope';
 
 type MeetingRow = NonNullable<Awaited<ReturnType<typeof repository.findMeeting>>>;
-
-function require(user: AuthorizedUser, permission: string): void {
-  if (!user.permissions.includes(permission)) throw new ForbiddenError(`Forbidden: ${permission} permission required`);
-}
 
 /** A decision's recorded outcome has to agree with its vote, otherwise the minutes contradict themselves. */
 function assertVoteMatchesOutcome(status: string, votesFor: number, votesAgainst: number): void {
@@ -20,9 +17,9 @@ function assertVoteMatchesOutcome(status: string, votesFor: number, votesAgainst
 
 export class MeetingService {
   async create(user: AuthorizedUser, committeeId: string, input: CreateMeetingInput) {
-    require(user, 'committee:meeting:create');
     const committee = await repository.findCommittee(user.churchId, committeeId);
     if (!committee) throw new NotFoundError('Committee');
+    await this.requireCommittee(user, 'committee:meeting:create', committee.id);
     const meeting = await repository.createMeeting({
       churchId: user.churchId, committeeId, title: input.title, scheduledAt: input.scheduledAt,
       location: input.location ?? null, agenda: input.agenda ?? null, createdBy: user.id,
@@ -32,8 +29,9 @@ export class MeetingService {
   }
 
   async list(user: AuthorizedUser, committeeId: string, query: MeetingListQuery) {
-    require(user, 'committee:view');
-    if (!(await repository.findCommittee(user.churchId, committeeId))) throw new NotFoundError('Committee');
+    const committee = await repository.findCommittee(user.churchId, committeeId);
+    if (!committee) throw new NotFoundError('Committee');
+    await this.requireCommittee(user, 'committee:view', committee.id);
     const [rows, total] = await repository.listMeetings(
       { churchId: user.churchId, committeeId, ...(query.status ? { status: query.status } : {}) },
       (query.page - 1) * query.pageSize,
@@ -49,13 +47,14 @@ export class MeetingService {
   }
 
   async get(user: AuthorizedUser, meetingId: string) {
-    require(user, 'committee:view');
-    return this.view(await this.owned(user, meetingId));
+    const meeting = await this.owned(user, meetingId);
+    await this.requireCommittee(user, 'committee:view', meeting.committeeId);
+    return this.view(meeting);
   }
 
   async update(user: AuthorizedUser, meetingId: string, input: UpdateMeetingInput) {
-    require(user, 'committee:meeting:manage');
     const meeting = await this.owned(user, meetingId);
+    await this.requireCommittee(user, 'committee:meeting:manage', meeting.committeeId);
     if (meeting.status === 'CANCELLED') throw new ConflictError('A cancelled meeting cannot be edited');
     if (input.minutes !== undefined && meeting.status === 'SCHEDULED') throw new ConflictError('Minutes can only be recorded after the meeting has been held');
     if (!(await repository.updateIfUnlocked(meetingId, input))) throw new ConflictError('The minutes are locked and can no longer be changed');
@@ -63,16 +62,16 @@ export class MeetingService {
   }
 
   async markHeld(user: AuthorizedUser, meetingId: string) {
-    require(user, 'committee:meeting:manage');
     const meeting = await this.owned(user, meetingId);
+    await this.requireCommittee(user, 'committee:meeting:manage', meeting.committeeId);
     if (meeting.status !== 'SCHEDULED') throw new ConflictError(`Meeting is already ${meeting.status.toLowerCase()}`);
     await repository.updateMeeting(meetingId, { status: 'HELD' });
     return this.get(user, meetingId);
   }
 
   async cancel(user: AuthorizedUser, meetingId: string) {
-    require(user, 'committee:meeting:manage');
     const meeting = await this.owned(user, meetingId);
+    await this.requireCommittee(user, 'committee:meeting:manage', meeting.committeeId);
     if (meeting.status !== 'SCHEDULED') throw new ConflictError(`Only scheduled meetings can be cancelled; this one is ${meeting.status.toLowerCase()}`);
     await repository.updateMeeting(meetingId, { status: 'CANCELLED' });
     await this.audit(user, 'COMMITTEE_MEETING_CANCELLED', meetingId, {});
@@ -81,8 +80,8 @@ export class MeetingService {
 
   /** Locking turns the minutes and decisions into the permanent record. */
   async lockMinutes(user: AuthorizedUser, meetingId: string) {
-    require(user, 'committee:meeting:manage');
     const meeting = await this.owned(user, meetingId);
+    await this.requireCommittee(user, 'committee:meeting:manage', meeting.committeeId);
     if (meeting.status !== 'HELD') throw new ConflictError('Only a meeting that has been held can have its minutes locked');
     if (!meeting.minutes?.trim()) throw new ValidationError('Record the minutes before locking them');
     if (!(await repository.updateIfUnlocked(meetingId, { minutesLockedAt: new Date() }))) throw new ConflictError('The minutes are already locked');
@@ -91,8 +90,8 @@ export class MeetingService {
   }
 
   async addDecision(user: AuthorizedUser, meetingId: string, input: DecisionInput) {
-    require(user, 'committee:meeting:manage');
     const meeting = await this.owned(user, meetingId);
+    await this.requireCommittee(user, 'committee:meeting:manage', meeting.committeeId);
     this.assertDecisionsEditable(meeting);
     assertVoteMatchesOutcome(input.status, input.votesFor, input.votesAgainst);
     if (input.ownerMemberId && !(await repository.findMember(user.churchId, input.ownerMemberId))) throw new ValidationError('Owner not found');
@@ -101,8 +100,8 @@ export class MeetingService {
   }
 
   async updateDecision(user: AuthorizedUser, decisionId: string, input: UpdateDecisionInput) {
-    require(user, 'committee:meeting:manage');
     const decision = await this.ownedDecision(user, decisionId);
+    await this.requireCommittee(user, 'committee:meeting:manage', decision.meeting.committeeId);
     this.assertDecisionsEditable(decision.meeting);
     assertVoteMatchesOutcome(input.status ?? decision.status, input.votesFor ?? decision.votesFor, input.votesAgainst ?? decision.votesAgainst);
     if (input.ownerMemberId && !(await repository.findMember(user.churchId, input.ownerMemberId))) throw new ValidationError('Owner not found');
@@ -111,8 +110,8 @@ export class MeetingService {
   }
 
   async deleteDecision(user: AuthorizedUser, decisionId: string) {
-    require(user, 'committee:meeting:manage');
     const decision = await this.ownedDecision(user, decisionId);
+    await this.requireCommittee(user, 'committee:meeting:manage', decision.meeting.committeeId);
     this.assertDecisionsEditable(decision.meeting);
     await repository.deleteDecision(decisionId);
   }
@@ -132,6 +131,23 @@ export class MeetingService {
     const decision = await repository.findDecision(decisionId);
     if (!decision || decision.churchId !== user.churchId) throw new NotFoundError('Decision');
     return decision;
+  }
+
+  private async requireCommittee(user: AuthorizedUser, permission: string, committeeId: string): Promise<void> {
+    try {
+      await assertAt(user, permission, { type: 'COMMITTEE', id: committeeId });
+      return;
+    } catch {
+      // A legacy church permission is still a bounded grant for a committee whose
+      // ownership was just loaded from this church. This also keeps older tokens
+      // working while committee appointments migrate to scoped grants.
+      try {
+        await assertAt(user, permission, { type: 'CHURCH', id: user.churchId });
+        return;
+      } catch {
+        throw new ForbiddenError(`Forbidden: ${permission} permission required for this committee`);
+      }
+    }
   }
 
   private view(m: MeetingRow) {

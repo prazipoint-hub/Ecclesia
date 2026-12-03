@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormField } from '@/components/forms/FormField';
 import { ErrorBlock, LoadingBlock, card, primaryBtn, secondaryBtn } from '@/pages/account/shared';
@@ -46,13 +46,13 @@ export const PhotoControl = ({ path = ME, label = 'Profile photo' }: { path?: st
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const r = await apiClient.get<Blob>(`${path}/photo`, { responseType: 'blob' });
       setUrl((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(r.data); });
     } catch { setUrl(null); }
-  };
-  useEffect(() => { void load(); return () => setUrl((old) => { if (old) URL.revokeObjectURL(old); return null; }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [path]);
+  }, [path]);
+  useEffect(() => { void load(); return () => setUrl((old) => { if (old) URL.revokeObjectURL(old); return null; }); }, [load]);
   const upload = async (file: File | undefined) => {
     setError(null);
     if (!file) return;

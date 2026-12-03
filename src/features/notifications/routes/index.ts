@@ -10,6 +10,7 @@ router.use(authenticate, (_req: Request, res: Response, next: NextFunction) => {
 });
 
 // A member's own preferences and devices: signed in is enough.
+router.get('/capabilities', c.getCapabilities);
 router.get('/preferences', c.getPreferences);
 router.put('/preferences', c.updatePreferences);
 router.post('/push-subscriptions', c.subscribePush);

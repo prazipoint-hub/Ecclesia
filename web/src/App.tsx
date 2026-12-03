@@ -21,6 +21,12 @@ import { ExpensePolicyPage } from '@/pages/finance/ExpensePolicyPage';
 import { ExpendituresPage } from '@/pages/finance/ExpendituresPage';
 import { DepositsPage } from '@/pages/finance/DepositsPage';
 import { FinanceReportsPage } from '@/pages/finance/ReportsPage';
+import { ScopedFinancePage } from '@/pages/finance/ScopedFinancePage';
+import { SectionAuditsPage } from '@/pages/finance/SectionAuditsPage';
+import { ReceiptDetailPage } from '@/pages/finance/ReceiptDetailPage';
+import { MiniConferencePage } from '@/pages/hierarchy/MiniConferencePage';
+import { OrganizationFinanceHubPage } from '@/pages/organizations/OrganizationFinanceHubPage';
+import { OrganizationWorkspacePage } from '@/pages/organizations/OrganizationWorkspacePage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { ReportBuilderPage } from '@/pages/reports/ReportBuilderPage';
 import { SavedReportsPage } from '@/pages/reports/SavedReportsPage';
@@ -741,6 +747,15 @@ function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/circuits/:circuitId/finance" element={<ProtectedRoute><ScopedFinancePage kind="circuit" /></ProtectedRoute>} />
+        <Route path="/sections/:sectionId/finance" element={<ProtectedRoute><ScopedFinancePage kind="section" /></ProtectedRoute>} />
+        <Route path="/sections/:sectionId/audits" element={<ProtectedRoute><SectionAuditsPage /></ProtectedRoute>} />
+        <Route path="/organizations/:organizationId/finance" element={<ProtectedRoute><ScopedFinancePage kind="organization" /></ProtectedRoute>} />
+        <Route path="/receipts/:kind/:scopeId/:receiptId" element={<ProtectedRoute><ReceiptDetailPage /></ProtectedRoute>} />
+        <Route path="/mini-conferences" element={<ProtectedRoute><MiniConferencePage /></ProtectedRoute>} />
+        <Route path="/mini-conferences/:miniConferenceId" element={<ProtectedRoute><MiniConferencePage /></ProtectedRoute>} />
+        <Route path="/organizations" element={<ProtectedRoute><OrganizationFinanceHubPage /></ProtectedRoute>} />
+        <Route path="/organizations/:organizationId" element={<ProtectedRoute><OrganizationWorkspacePage /></ProtectedRoute>} />
         <Route
           path="/settings"
           element={

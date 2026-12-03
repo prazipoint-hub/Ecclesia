@@ -6,6 +6,7 @@ import { apiClient } from '@/utils/api';
 import { renderAt, signIn } from '@/test/peopleTestUtils';
 import { useAuthStore } from '@stores/authStore';
 import { CashReviewPage } from './CashReviewPage';
+import { CashSessionsPage } from './CashSessionsPage';
 import { DepositsPage } from './DepositsPage';
 import { ProfileCompletionPage } from '@/pages/account/ProfileCompletionPage';
 
@@ -71,6 +72,24 @@ describe('CashReviewPage', () => {
     renderAt('/finance/cash-review', '/finance/cash-review', <CashReviewPage />);
     await user.click(await screen.findByRole('button', { name: 'Review' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Receipts changed after this was submitted');
+  });
+});
+
+describe('CashSessionsPage cashier handover', () => {
+  test('a rejected session shows the reason, totals denominations and resubmits for review', async () => {
+    const user = userEvent.setup();
+    signIn(['finance:view', 'finance:cash_session:manage']);
+    routeGets({
+      '/api/v2/accounting/cash-sessions/current': { id: 's3', status: 'REJECTED', currency: 'USD', submissionNo: 1, submittedAt: null, reviewNote: 'Count the float again', openedAt: '2026-03-01T08:00:00Z', handledBy: 'me', openingBalance: 100, closedAt: null, countedBalance: null, cashPaidOut: null, expectedBalance: null, variance: null, notes: null, cashReceivedSoFar: 0, expectedBeforePayouts: 100 },
+      '/api/v2/accounting/cash-sessions/s3/detail': { id: 's3', status: 'REJECTED', cashier: 'me', submissionNo: 1, submittedAt: null, reviewedAt: null, reviewNote: 'Count the float again', submission: null, snapshot: null, live: { expected: { USD: '100.00' }, cashReceipts: {}, other: {}, receiptCount: 0 }, changedSinceSubmission: false, receipts: [], history: [] },
+      '/api/v2/accounting/cash-sessions': [],
+    });
+    post.mockResolvedValue({ data: {} });
+    renderAt('/finance/cash-sessions', '/finance/cash-sessions', <CashSessionsPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Count the float again');
+    await user.type(await screen.findByLabelText('USD 100 quantity'), '1');
+    await user.click(screen.getByRole('button', { name: 'Resubmit for review' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/v2/accounting/cash-sessions/s3/submit', { counts: [{ currency: 'USD', counted: 100, denominations: { '100': 1 } }], cashPaidOut: 0 }));
   });
 });
 

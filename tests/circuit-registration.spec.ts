@@ -33,6 +33,7 @@ const body = {
   name: 'Central', conferenceId: 'c1', districtId: 'd1', location: 'Harare', identificationNumber: 'cir-001',
   firstChurch: { name: 'Central Main' }, secretary: { firstName: 'Ruth', lastName: 'Moyo', email: 'Ruth@Example.com' },
 };
+const grant = (scopeType: string, scopeId: string, ...perms: string[]) => ({ scopeType, scopeId, role: { permissions: perms.map((name) => ({ permission: { name } })) } });
 const post = (perms: string[] = ['circuit:register'], key?: string, data: object = body) => {
   const r = request(app).post('/api/v2/hierarchy/circuits').set(as(...perms));
   return (key ? r.set('Idempotency-Key', key) : r).send(data);
@@ -42,7 +43,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   prisma.session.findFirst.mockResolvedValue({ id: 's1', deviceId: null });
   prisma.auditLog.create.mockResolvedValue({});
-  prisma.scopedRoleAssignment.findMany.mockResolvedValue([]);
+  prisma.scopedRoleAssignment.findMany.mockResolvedValue([grant('DISTRICT', 'd1', 'circuit:register')]);
+  prisma.district.findUnique.mockResolvedValue(district);
   prisma.$transaction.mockImplementation((async (arg: unknown) => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg as unknown[]))) as never);
   prisma.member.findFirst.mockResolvedValue(null);
   prisma.user.findUnique.mockResolvedValue(null);
@@ -52,7 +54,8 @@ beforeEach(() => {
   prisma.permission.findMany.mockResolvedValue([{ id: 'p1' }]);
   prisma.rolePermission.createMany.mockResolvedValue({ count: 1 });
   prisma.member.create.mockResolvedValue({ id: 'mem1' });
-  prisma.leadershipAssignment.create.mockResolvedValue({});
+  prisma.positionDefinition.upsert.mockResolvedValue({ id: 'pos-secretary' });
+  prisma.appointment.create.mockResolvedValue({ id: 'appt-secretary' });
   prisma.invitation.create.mockResolvedValue({ id: 'inv1', expiresAt: new Date(Date.now() + 1000) });
 });
 
@@ -60,6 +63,7 @@ describe('circuit registration', () => {
   test('needs sign-in and the circuit:register permission', async () => {
     expect((await request(app).post('/api/v2/hierarchy/circuits').send(body)).status).toBe(401);
     prisma.district.findUnique.mockResolvedValue(district);
+    prisma.scopedRoleAssignment.findMany.mockResolvedValue([]);
     expect((await post([])).status).toBe(403);
     expect(prisma.circuit.create).not.toHaveBeenCalled();
   });
@@ -75,7 +79,7 @@ describe('circuit registration', () => {
     expect(prisma.auditLog.create.mock.calls[0][0].data).toMatchObject({ action: 'CIRCUIT_REGISTERED', entityType: 'CIRCUIT' });
   });
 
-  test('creates the first church, a finance-free Secretary role, the member and a grant-carrying invitation together', async () => {
+  test('creates the first church, a finance-free Secretary role, canonical appointment and invitation together', async () => {
     prisma.district.findUnique.mockResolvedValue(district);
     prisma.circuit.findFirst.mockResolvedValue(null);
     prisma.circuit.create.mockResolvedValue(row());
@@ -88,8 +92,9 @@ describe('circuit registration', () => {
     expect(names).toContain('member:import');
     expect(names.filter((n) => /finance|journal|expenditure|access:|approve|payment/.test(n))).toEqual([]);
     expect(prisma.member.create.mock.calls[0][0].data).toMatchObject({ churchId: 'ch1', email: 'ruth@example.com' });
-    expect(prisma.leadershipAssignment.create.mock.calls[0][0].data).toMatchObject({ churchId: 'ch1', memberId: 'mem1', roleId: 'role1' });
-    expect(prisma.invitation.create.mock.calls[0][0].data).toMatchObject({ grantRoleId: 'role1', grantScopeType: 'CIRCUIT', grantScopeId: 'ci1', memberId: 'mem1' });
+    expect(prisma.appointment.create.mock.calls[0][0].data).toMatchObject({ churchId: 'ch1', memberId: 'mem1', positionId: 'pos-secretary', scopeType: 'CIRCUIT', scopeId: 'ci1', status: 'ACTIVE' });
+    expect(prisma.invitation.create.mock.calls[0][0].data).toMatchObject({ memberId: 'mem1' });
+    expect(prisma.invitation.create.mock.calls[0][0].data).toMatchObject({ grantRoleId: 'role1', grantScopeType: 'CIRCUIT', grantScopeId: 'ci1' });
     expect(prisma.invitation.create.mock.calls[0][0].data.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(mocked.send).toHaveBeenCalledTimes(1);
   });
@@ -125,7 +130,9 @@ describe('circuit registration', () => {
     const resend = (perms: string[]) => request(app).post('/api/v2/hierarchy/circuits/ci1/secretary-invitation').set(as(...perms)).send();
     prisma.circuit.findUnique.mockResolvedValue({ districtId: 'd1' });
     prisma.district.findUnique.mockResolvedValue({ conferenceId: 'c1' });
+    prisma.scopedRoleAssignment.findMany.mockResolvedValue([]);
     expect((await resend([])).status).toBe(404);
+    prisma.scopedRoleAssignment.findMany.mockResolvedValue([grant('DISTRICT', 'd1', 'circuit:register')]);
     prisma.invitation.findFirst.mockResolvedValue(null);
     expect((await resend(['circuit:register'])).status).toBe(409);
     prisma.invitation.findFirst.mockResolvedValue(pending);
@@ -178,7 +185,6 @@ describe('circuit registration', () => {
 });
 
 describe('scoped authority over circuits', () => {
-  const grant = (scopeType: string, scopeId: string, ...perms: string[]) => ({ scopeType, scopeId, role: { permissions: perms.map((name) => ({ permission: { name } })) } });
 
   test('a district grant registers circuits only inside that district', async () => {
     prisma.district.findUnique.mockResolvedValue(district); // chain: DISTRICT d1 -> CONFERENCE c1
@@ -223,7 +229,10 @@ describe('circuit listing and status', () => {
   test('status moves follow the allowed transitions and use compare-and-set', async () => {
     const put = (status: string, perms = ['circuit:register']) => request(app).put('/api/v2/hierarchy/circuits/ci1/status').set(as(...perms)).send({ status });
     prisma.circuit.findUnique.mockResolvedValue(row());
+    prisma.scopedRoleAssignment.findMany.mockResolvedValue([]);
     expect((await put('SUSPENDED', [])).status).toBe(404);
+    prisma.scopedRoleAssignment.findMany.mockResolvedValue([grant('CIRCUIT', 'ci1', 'circuit:register')]);
+    prisma.district.findUnique.mockResolvedValue(district);
     prisma.circuit.findUnique.mockResolvedValue(row({ status: 'CLOSED' }));
     expect((await put('ACTIVE')).status).toBe(409);
     prisma.circuit.findUnique.mockResolvedValue(row());

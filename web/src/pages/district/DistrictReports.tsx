@@ -24,7 +24,7 @@ export const DistrictReports = () => (
 
       <div className="grid gap-4 md:grid-cols-2">
         {reports.map(({ name, status }) => (
-          <div key={name} className="rounded-lg border border-gray-200/80 bg-white p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-lg">
+          <div key={name} className="rounded-card border border-gray-300 bg-white p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-lift">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-medium text-gray-900">{name}</h2>
               <FileSpreadsheet className="h-5 w-5 text-primary-600" />
@@ -37,7 +37,7 @@ export const DistrictReports = () => (
         ))}
       </div>
 
-      <div className="rounded-lg border border-gray-200/80 bg-white p-6 shadow-card">
+      <div className="rounded-card border border-gray-300 bg-white p-6 shadow-card">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-medium text-gray-900">Report actions</h2>
           <button className="inline-flex items-center gap-1 text-sm font-medium text-primary-600">
