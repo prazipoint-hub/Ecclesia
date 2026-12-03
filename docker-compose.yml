@@ -19,6 +19,10 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-Ecclesia <no-reply@example.com>}
+      BULKIT_USERNAME: ${BULKIT_USERNAME:-zone5ent@gmail.com}
+      BULKIT_PASSWORD: ${BULKIT_PASSWORD:-}
+      BULKIT_SENDER_ID: ${BULKIT_SENDER_ID:-Ecclesia}
+      BROADCAST_SCHEDULER: ${BROADCAST_SCHEDULER:-false}
     networks:
       - app
 
